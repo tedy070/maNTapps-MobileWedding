@@ -628,6 +628,7 @@ function bindListEvents(){
   document.querySelectorAll("[data-guest-filter]").forEach(b=>{ b.onclick=()=>{S.guestFilter=b.dataset.guestFilter;refreshGuestList();}; });
   document.querySelectorAll("[data-gender-filter]").forEach(b=>{ b.onclick=()=>{S.genderFilter=b.dataset.genderFilter;refreshGuestList();}; });
   document.querySelectorAll("[data-pay-history]").forEach(b=>{ b.onclick=()=>openPaymentHistory(b.dataset.payHistory,b.dataset.payLabel,parseFloat(b.dataset.payBudget)||0); });
+  document.querySelectorAll("[data-tx-history]").forEach(b=>{ b.onclick=()=>openTxTypeHistory(b.dataset.txHistory); });
   document.querySelectorAll("[data-vip-filter]").forEach(b=>{ b.onclick=()=>{S.vipFilter=b.dataset.vipFilter;refreshGuestList();}; });
   const guestFilterModeSel=document.getElementById("guest-filter-mode-select");
   if(guestFilterModeSel)guestFilterModeSel.onchange=()=>{S.guestFilterMode=guestFilterModeSel.value;renderPage(curTab);};
@@ -758,21 +759,29 @@ function pgRingkasan(){
       <i class="ti ti-report-money" style="font-size:20px;color:var(--gray)"></i>
     </div>
     <div style="display:flex;gap:0;margin-bottom:11px">
-      <div style="flex:1">
-        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px">${L("income")}</div>
+      <div data-tx-history="in" style="flex:1;cursor:pointer">
+        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px;display:flex;align-items:center;gap:3px">${L("income")}<i class="ti ti-chevron-right" style="font-size:11px"></i></div>
         <div style="font-size:15px;font-weight:700;color:var(--teal)">${fmt(allIn)}</div>
         <div style="font-size:10px;color:var(--gray);margin-top:2px">${S.transactions.filter(tx=>tx.type==="in").length} transaksi masuk</div>
       </div>
-      <div style="flex:1">
-        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px">${L("expense")}</div>
+      <div data-tx-history="out" style="flex:1;cursor:pointer">
+        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px;display:flex;align-items:center;gap:3px">${L("expense")}<i class="ti ti-chevron-right" style="font-size:11px"></i></div>
         <div style="font-size:15px;font-weight:700;color:var(--rose)">${fmt(allOut)}</div>
-        <div style="font-size:10px;color:var(--gray);margin-top:2px">${S.transactions.filter(tx=>tx.type==="out").length} transaksi keluar</div>
+        <div style="font-size:10px;color:var(--gray);margin-top:2px">${S.transactions.filter(tx=>tx.type==="out"||tx.type==="pay").length} transaksi keluar</div>
       </div>
     </div>
     <div class="progress-bar" style="margin-bottom:10px"><div class="progress-fill" style="width:${progW}%;background:${progW>80?"var(--danger)":progW>60?"var(--amber)":"var(--teal)"}"></div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <div style="background:var(--teal-light);padding:6px 12px;border-radius:8px;display:inline-flex;align-items:center;gap:5px"><i class="ti ti-wallet" style="font-size:13px;color:var(--teal)"></i><span style="font-size:12px;font-weight:700;color:var(--teal)">${L("remaining")}: ${fmt(saldo)}</span></div>
       ${saldo<0?`<div style="background:var(--danger-bg);padding:6px 10px;border-radius:8px;display:inline-flex;align-items:center;gap:4px"><i class="ti ti-alert-triangle" style="font-size:12px;color:var(--danger)"></i><span style="font-size:11px;font-weight:700;color:var(--danger)">Melebihi anggaran</span></div>`:""}
+    </div>
+  </div>
+  <div class="card" style="background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-color:var(--teal)">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div style="font-size:9.5px;font-weight:600;color:var(--teal-dark);letter-spacing:.6px;text-transform:uppercase;margin-bottom:5px">${L("totalBalance")}</div>
+        <div style="font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:700;color:${saldo<0?"var(--danger)":"var(--teal-dark)"};line-height:1">${fmt(saldo)}</div>
+      </div>
+      <div style="width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-wallet" style="font-size:22px;color:var(--teal-dark)"></i></div>
     </div>
   </div>
   ${(()=>{
@@ -1347,6 +1356,53 @@ function openPaymentHistory(refId,itemLabel,budget){
           <div style="width:36px;height:36px;border-radius:10px;background:var(--teal-light);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-cash" style="font-size:16px;color:var(--teal)"></i></div>
           <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">${tx.name||"Pembayaran"}</div><div style="font-size:11px;color:var(--gray);margin-top:2px;display:flex;align-items:center;gap:5px;flex-wrap:wrap"><i class="ti ti-calendar" style="font-size:11px"></i>${dt}${tx.payStatus?`<span style="display:inline-flex;align-items:center;gap:3px;background:${payStBg};color:${payStClr};padding:1px 7px;border-radius:20px;font-size:9.5px;font-weight:700">${tx.payStatus}</span>`:""}</div></div>
           <div style="font-weight:700;font-size:13.5px;color:var(--teal-dark);flex-shrink:0">${fmt(tx.amount)}</div>
+        </div>`;
+      }).join("");
+  }
+
+  const closeBar=document.createElement("button");
+  closeBar.className="cat-confirm-btn";closeBar.style.cssText="width:100%;margin-top:14px";
+  closeBar.innerHTML=`<i class="ti ti-x" style="font-size:15px"></i>Tutup`;
+  closeBar.onclick=()=>overlay.remove();
+
+  sheet.appendChild(hdr);sheet.appendChild(summary);sheet.appendChild(listWrap);sheet.appendChild(closeBar);
+  overlay.appendChild(sheet);overlay.onclick=e=>{if(e.target===overlay)overlay.remove();};
+  document.body.appendChild(overlay);
+}
+
+function openTxTypeHistory(kind){
+  if(document.getElementById("tx-history-overlay"))document.getElementById("tx-history-overlay").remove();
+  const isIn=kind==="in";
+  const txs=S.transactions.filter(tx=>isIn?tx.type==="in":(tx.type==="out"||tx.type==="pay")).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+  const total=txs.reduce((a,t)=>a+t.amount,0);
+  const clr=isIn?"var(--teal)":"var(--rose)";
+  const clrDark=isIn?"var(--teal-dark)":"var(--rose-dark)";
+  const bgLight=isIn?"var(--teal-light)":"var(--pink-card)";
+  const overlay=document.createElement("div");overlay.className="cat-picker-overlay";overlay.id="tx-history-overlay";
+  const sheet=document.createElement("div");sheet.className="cat-picker-sheet";
+
+  const hdr=document.createElement("div");hdr.style.cssText="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px";
+  const ttl=document.createElement("div");
+  ttl.innerHTML=`<div style="font-size:10px;font-weight:700;color:${clr};letter-spacing:.8px;text-transform:uppercase;display:flex;align-items:center;gap:6px"><i class="ti ti-history" style="font-size:14px"></i>RIWAYAT ${isIn?"PEMASUKAN":"PENGELUARAN"}</div><div style="font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:700;color:var(--dark);margin-top:2px">${isIn?L("income"):L("expense")}</div>`;
+  const xBtn=document.createElement("button");xBtn.className="hicon";xBtn.innerHTML="<i class=\"ti ti-x\"></i>";xBtn.onclick=()=>overlay.remove();
+  hdr.appendChild(ttl);hdr.appendChild(xBtn);
+
+  const summary=document.createElement("div");
+  summary.className="grad-card";summary.style.cssText="margin:0 0 14px 0";
+  summary.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:10px;font-weight:600;color:${clr};letter-spacing:.5px;text-transform:uppercase">Total ${isIn?"Pemasukan":"Pengeluaran"}</span><span style="font-weight:700;font-size:17px;color:${clrDark}">${fmt(total)}</span></div>
+    <div style="margin-top:6px;font-size:11.5px;color:var(--gray)">${txs.length} transaksi</div>`;
+
+  const listWrap=document.createElement("div");
+  if(txs.length===0){
+    listWrap.innerHTML=`<div style="text-align:center;padding:28px 16px;color:var(--gray)"><i class="ti ti-receipt-off" style="font-size:34px;display:block;margin-bottom:8px"></i><div style="font-weight:600;margin-bottom:3px">Belum ada transaksi</div><div style="font-size:12px">Riwayat ${isIn?"pemasukan":"pengeluaran"} akan muncul di sini</div></div>`;
+  }else{
+    listWrap.innerHTML=`<div style="font-size:10.5px;font-weight:700;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:9px">${txs.length} Transaksi ${isIn?"Masuk":"Keluar"}</div>`+
+      txs.map(tx=>{
+        const dt=tx.date?new Date(tx.date+"T00:00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"}):"-";
+        return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-light)">
+          <div style="width:36px;height:36px;border-radius:10px;background:${bgLight};display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ${isIn?"ti-arrow-down":"ti-arrow-up"}" style="font-size:16px;color:${clr}"></i></div>
+          <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">${tx.name||(isIn?"Pemasukan":"Pengeluaran")}</div><div style="font-size:11px;color:var(--gray);margin-top:2px;display:flex;align-items:center;gap:5px;flex-wrap:wrap"><i class="ti ti-calendar" style="font-size:11px"></i>${dt}${tx.category?`<span style="display:inline-flex;align-items:center;gap:3px;background:var(--gray-light);color:var(--gray);padding:1px 7px;border-radius:20px;font-size:9.5px;font-weight:700">${tx.category}</span>`:""}</div></div>
+          <div style="font-weight:700;font-size:13.5px;color:${clrDark};flex-shrink:0">${fmt(tx.amount)}</div>
         </div>`;
       }).join("");
   }
