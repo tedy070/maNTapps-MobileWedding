@@ -242,7 +242,9 @@ const S={
   brismedItems:[],
   persiapan:[],
   notifLog:[],
-  profilePhoto:"Foto_Profil.jpeg"||null,coverPhoto:"Cover_Profil.jpeg"||null
+  profilePhoto:"Foto_Profil.jpeg"||null,coverPhoto:"Cover_Profil.jpeg"||null,
+  notesList:[],
+  calcHistory:[]
 };
 
 const CATS=[
@@ -374,6 +376,43 @@ function totals(){
 function showToast(msg){
   const t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");
   if(toastTmr)clearTimeout(toastTmr);toastTmr=setTimeout(()=>t.classList.remove("show"),2600);
+}
+
+/* ── Custom Confirm Modal (native confirm() can be blocked in sandboxed/preview environments) ── */
+function showConfirm(message,onConfirm,opts){
+  opts=opts||{};
+  if(document.getElementById("confirm-overlay"))document.getElementById("confirm-overlay").remove();
+  const overlay=document.createElement("div");overlay.className="cat-picker-overlay";overlay.id="confirm-overlay";
+  const sheet=document.createElement("div");sheet.className="cat-picker-sheet";sheet.style.maxWidth="360px";
+
+  const icoWrap=document.createElement("div");
+  icoWrap.style.cssText="width:52px;height:52px;border-radius:50%;background:var(--danger-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 14px";
+  icoWrap.innerHTML=`<i class="ti ti-alert-triangle" style="font-size:26px;color:var(--danger)"></i>`;
+
+  const ttl=document.createElement("div");
+  ttl.style.cssText="font-family:'Cormorant Garamond',serif;font-size:20px;font-weight:700;color:var(--dark);text-align:center;margin-bottom:6px";
+  ttl.textContent=opts.title||"Konfirmasi Hapus";
+
+  const msg=document.createElement("div");
+  msg.style.cssText="font-size:13px;color:var(--gray);text-align:center;margin-bottom:18px;line-height:1.5";
+  msg.textContent=message;
+
+  const btnRow=document.createElement("div");
+  btnRow.style.cssText="display:flex;gap:8px";
+  const cancelBtn=document.createElement("button");
+  cancelBtn.style.cssText="flex:1;background:var(--gray-light);color:var(--dark);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600";
+  cancelBtn.textContent=opts.cancelLabel||"Batal";
+  cancelBtn.onclick=()=>overlay.remove();
+  const okBtn=document.createElement("button");
+  okBtn.style.cssText="flex:1;background:var(--danger);color:#fff;border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600";
+  okBtn.textContent=opts.confirmLabel||"Ya, Hapus";
+  okBtn.onclick=()=>{overlay.remove();onConfirm&&onConfirm();};
+  btnRow.appendChild(cancelBtn);btnRow.appendChild(okBtn);
+
+  sheet.appendChild(icoWrap);sheet.appendChild(ttl);sheet.appendChild(msg);sheet.appendChild(btnRow);
+  overlay.appendChild(sheet);
+  overlay.onclick=e=>{if(e.target===overlay)overlay.remove();};
+  document.body.appendChild(overlay);
 }
 
 /* ── Push Notification ── */
@@ -515,10 +554,11 @@ function initNotifPageEvents(){
   if(closeBtn)closeBtn.onclick=()=>{sp.classList.remove("open");};
   const clearBtn=document.getElementById("notif-clear-btn");
   if(clearBtn)clearBtn.onclick=()=>{
-    if(!confirm("Hapus semua notifikasi?"))return;
-    S.notifLog=[];updateNotifDot();
-    if(typeof _uid!=="undefined"&&_uid)fbClearNotifLog();
-    sp.innerHTML=buildNotifPage();initNotifPageEvents();
+    showConfirm("Semua notifikasi akan dihapus secara permanen.",()=>{
+      S.notifLog=[];updateNotifDot();
+      if(typeof _uid!=="undefined"&&_uid)fbClearNotifLog();
+      sp.innerHTML=buildNotifPage();initNotifPageEvents();
+    });
   };
   const markBtn=document.getElementById("notif-mark-read");
   if(markBtn)markBtn.onclick=()=>{showToast("Semua ditandai terbaca");};
@@ -1256,19 +1296,21 @@ function bindModalEvents(type,id,brmId){
 }
 
 function delBrismedItem(brmId,itemId){
-  if(!confirm("Hapus perlengkapan ini?"))return;
-  const brm=S.brismed.find(x=>String(x.id)===String(brmId));
-  if(brm&&brm.items)brm.items=brm.items.filter(i=>String(i.id)!==String(itemId));
-  syncBrismedBudget();
-  closeModal();renderPage("tamu");showToast(L("itemDeleted"));addNotif("Perlengkapan dihapus","ti-trash");
+  showConfirm("Perlengkapan ini akan dihapus secara permanen.",()=>{
+    const brm=S.brismed.find(x=>String(x.id)===String(brmId));
+    if(brm&&brm.items)brm.items=brm.items.filter(i=>String(i.id)!==String(itemId));
+    syncBrismedBudget();
+    closeModal();renderPage("tamu");showToast(L("itemDeleted"));addNotif("Perlengkapan dihapus","ti-trash");
+  });
 }
 
 function delItem(type,id){
-  if(!confirm(L("itemDeleted")+"?"))return;
-  const map={tx:"transactions",ses:"seserahan",souvenir:"souvenir",guest:"guests",doc:"documents",pers:"persiapan",vendor:"vendors",brismed:"brismed","brismed-shared-item":"brismedItems"};
-  if(map[type])S[map[type]]=S[map[type]].filter(x=>String(x.id)!==String(id));
-  if(type==="brismed"){syncBrismedBudget();}
-  closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");
+  showConfirm("Item ini akan dihapus secara permanen.",()=>{
+    const map={tx:"transactions",ses:"seserahan",souvenir:"souvenir",guest:"guests",doc:"documents",pers:"persiapan",vendor:"vendors",brismed:"brismed","brismed-shared-item":"brismedItems"};
+    if(map[type])S[map[type]]=S[map[type]].filter(x=>String(x.id)!==String(id));
+    if(type==="brismed"){syncBrismedBudget();}
+    closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");
+  });
 }
 
 /* ── CAT PICKER ── */
@@ -2032,7 +2074,7 @@ function syncBrismedBudget(){
 function openSub(sub){
   const sp=document.getElementById("subpage-container");
   sp.classList.add("open");
-  const pages={main:subMain,detail:subDetail,security:subSecurity,notif:subNotif,bantuan:subBantuan,theme:subTheme};
+  const pages={main:subMain,detail:subDetail,security:subSecurity,notif:subNotif,bantuan:subBantuan,theme:subTheme,notes:subNotes,"notes-view":subNotesView,"notes-edit":subNotesEdit,kalkulator:subKalkulator};
   sp.innerHTML=pages[sub]?pages[sub]():"";
   initSubEvents(sub);
 }
@@ -2043,6 +2085,48 @@ function initSubEvents(sub){
   sp.querySelectorAll("[data-sub]").forEach(el=>el.onclick=()=>openSub(el.dataset.sub));
   sp.querySelectorAll("[data-sub-back]").forEach(b=>b.onclick=()=>openSub(b.dataset.subBack||"main"));
   const lo=sp.querySelector("#sub-logout");if(lo)lo.onclick=closeSub;
+  if(sub==="notes"){
+    sp.querySelectorAll("[data-open-note]").forEach(el=>{ el.onclick=()=>{curNoteId=el.dataset.openNote;openSub("notes-view");}; });
+    const addBtn=sp.querySelector("#notes-add-btn");
+    if(addBtn)addBtn.onclick=()=>{curNoteId=null;openSub("notes-edit");};
+  }
+  if(sub==="notes-view"){
+    const editBtn=sp.querySelector("#notes-edit-btn");
+    if(editBtn)editBtn.onclick=()=>openSub("notes-edit");
+    const delBtn=sp.querySelector("#notes-delete-btn");
+    if(delBtn)delBtn.onclick=()=>{
+      showConfirm("Catatan ini akan dihapus secara permanen.",()=>{
+        S.notesList=S.notesList.filter(x=>x.id!==curNoteId);
+        curNoteId=null;
+        showToast(L("itemDeleted"));
+        openSub("notes");
+        syncNotes();
+      });
+    };
+  }
+  if(sub==="notes-edit"){
+    const saveBtn=sp.querySelector("#notes-save-btn");
+    if(saveBtn)saveBtn.onclick=()=>{
+      const title=sp.querySelector("#notes-title-inp").value.trim();
+      const content=sp.querySelector("#notes-content-inp").value;
+      if(!title){showToast(L("fillName"));return;}
+      if(curNoteId){
+        const n=S.notesList.find(x=>x.id===curNoteId);
+        if(n){n.title=title;n.content=content;n.updatedAt=Date.now();}
+      }else{
+        curNoteId=String(Date.now());
+        S.notesList.push({id:curNoteId,title,content,updatedAt:Date.now()});
+      }
+      showToast("Catatan berhasil disimpan");
+      openSub("notes-view");
+      syncNotes();
+    };
+  }
+  if(sub==="kalkulator"){
+    sp.querySelectorAll("[data-calc-key]").forEach(b=>{ b.onclick=()=>calcPressKey(b.dataset.calcKey); });
+    const histBtn=sp.querySelector("#calc-history-btn");
+    if(histBtn)histBtn.onclick=()=>openCalcHistory();
+  }
   if(sub==="main"){
     const dm=sp.querySelector("#dm-toggle");
     if(dm)dm.onclick=function(){S.darkMode=!S.darkMode;this.style.background=S.darkMode?"var(--teal)":"var(--border)";this.querySelector(".knob").style.left=S.darkMode?"23px":"3px";applyDark();showToast(S.darkMode?L("darkOn"):L("darkOff"));};
@@ -2181,6 +2265,9 @@ function subMain(){
     <div class="setting-row" id="lang-btn"><div class="setting-icon" style="background:var(--gray-light)"><i class="ti ti-world" style="color:var(--gray)"></i></div><div style="flex:1"><div style="font-size:14px;font-weight:500">${L("language")}</div><div style="font-size:12px;color:var(--gray)">${S.lang==="id"?"Bahasa Indonesia":"English"}</div></div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>
     <div class="setting-row" data-sub="notif"><div class="setting-icon" style="background:var(--amber-bg)"><i class="ti ti-bell" style="color:var(--amber)"></i></div><div style="flex:1"><div style="font-size:14px;font-weight:500">${L("notifications")}</div></div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>
     <div class="setting-row" data-sub="bantuan"><div class="setting-icon" style="background:var(--gray-light)"><i class="ti ti-help-circle" style="color:var(--gray)"></i></div><div style="flex:1"><div style="font-size:14px;font-weight:500">${L("help")}</div></div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>
+    <div style="font-size:10px;font-weight:600;color:var(--gray);letter-spacing:.7px;text-transform:uppercase;margin:20px 0 8px 4px">Tools</div>
+    <div class="setting-row" data-sub="notes"><div class="setting-icon" style="background:var(--amber-bg)"><i class="ti ti-notes" style="color:var(--amber)"></i></div><div style="flex:1"><div style="font-size:14px;font-weight:500">Notes</div><div style="font-size:12px;color:var(--gray)">Catatan singkat Anda</div></div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>
+    <div class="setting-row" data-sub="kalkulator"><div class="setting-icon" style="background:var(--teal-light)"><i class="ti ti-calculator" style="color:var(--teal)"></i></div><div style="flex:1"><div style="font-size:14px;font-weight:500">Kalkulator</div><div style="font-size:12px;color:var(--gray)">Hitung cepat kebutuhan Anda</div></div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>
     <button class="btn-outline-danger" id="sub-logout"><i class="ti ti-logout" style="font-size:16px"></i>${L("logout")}</button>
   </div>`;
 }
@@ -2303,6 +2390,192 @@ function subTheme(){
       </div>`;
     }).join("")}
   </div>`;
+}
+
+let curNoteId=null;
+function subNotes(){
+  const list=[...S.notesList].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  return `<div class="back-header"><button class="back-btn" data-sub-back="main"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">Notes</span></div>
+  <div style="padding:14px 18px 28px">
+    <button id="notes-add-btn" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,var(--rose-light),var(--teal-light));color:var(--teal-dark);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600;margin-bottom:16px"><i class="ti ti-plus" style="font-size:16px"></i>Tambah Notes</button>
+    ${list.length===0?`<div style="text-align:center;padding:40px 16px;color:var(--gray)"><i class="ti ti-notes" style="font-size:38px;display:block;margin-bottom:10px;opacity:.4"></i><div style="font-weight:600;margin-bottom:3px">Belum ada catatan</div><div style="font-size:12.5px">Tekan "Tambah Notes" untuk membuat catatan baru</div></div>`:
+    list.map(n=>{
+      const dt=n.updatedAt?new Date(n.updatedAt).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"}):"";
+      return `<div class="setting-row" data-open-note="${n.id}" style="background:var(--white);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:10px">
+        <div class="setting-icon" style="background:var(--amber-bg)"><i class="ti ti-note" style="color:var(--amber)"></i></div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${(n.title||"Tanpa Judul").replace(/</g,"&lt;")}</div>
+          <div style="font-size:11.5px;color:var(--gray);margin-top:2px">${dt}</div>
+        </div>
+        <i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
+
+function subNotesView(){
+  const n=S.notesList.find(x=>x.id===curNoteId);
+  if(!n)return `<div class="back-header"><button class="back-btn" data-sub-back="notes"><i class="ti ti-arrow-left" style="font-size:16px"></i></button></div>`;
+  const dt=n.updatedAt?new Date(n.updatedAt).toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"}):"";
+  return `<div class="back-header"><button class="back-btn" data-sub-back="notes"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">Detail Notes</span>
+    <div style="margin-left:auto;display:flex;gap:6px">
+      <button id="notes-edit-btn" class="hicon"><i class="ti ti-pencil"></i></button>
+      <button id="notes-delete-btn" class="hicon"><i class="ti ti-trash" style="color:var(--danger)"></i></button>
+    </div>
+  </div>
+  <div style="padding:16px 18px 28px">
+    <div style="font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:700;margin-bottom:4px;word-break:break-word">${(n.title||"Tanpa Judul").replace(/</g,"&lt;")}</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:16px">${dt}</div>
+    <div style="background:var(--white);border:1px solid var(--border);border-radius:14px;padding:16px;font-size:14px;line-height:1.6;color:var(--dark);white-space:pre-wrap;word-break:break-word">${(n.content||"").replace(/</g,"&lt;")||`<span style="color:var(--gray)">Tidak ada isi catatan.</span>`}</div>
+  </div>`;
+}
+
+function subNotesEdit(){
+  const n=curNoteId?S.notesList.find(x=>x.id===curNoteId):null;
+  return `<div class="back-header"><button class="back-btn" data-sub-back="${n?"notes-view":"notes"}"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">${n?"Edit Notes":"Tambah Notes"}</span></div>
+  <div style="padding:14px 18px 28px">
+    <span class="field-label">JUDUL</span>
+    <input id="notes-title-inp" class="input-field" placeholder="Judul catatan..." value="${n?(n.title||"").replace(/"/g,"&quot;"):""}">
+    <span class="field-label" style="margin-top:12px">ISI CATATAN</span>
+    <textarea id="notes-content-inp" placeholder="Tulis catatan di sini..." style="width:100%;min-height:260px;border:1px solid var(--border);border-radius:14px;padding:14px;font-family:'DM Sans',sans-serif;font-size:14px;color:var(--dark);resize:vertical;background:var(--white)">${n?(n.content||""):""}</textarea>
+    <button id="notes-save-btn" style="width:100%;background:linear-gradient(135deg,var(--rose-light),var(--teal-light));color:var(--teal-dark);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600;margin-top:16px">${L("saveChanges")}</button>
+  </div>`;
+}
+
+let calcCur="0",calcPrev=null,calcOp=null,calcReset=false;
+function subKalkulator(){
+  calcCur="0";calcPrev=null;calcOp=null;calcReset=false;
+  const keys=[
+    ["C","±","%","÷"],
+    ["7","8","9","×"],
+    ["4","5","6","−"],
+    ["1","2","3","+"],
+    ["0",".","="]
+  ];
+  return `<div class="back-header"><button class="back-btn" data-sub-back="main"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">Kalkulator</span>
+    <button id="calc-history-btn" class="hicon" style="margin-left:auto"><i class="ti ti-clock-hour-4"></i></button>
+  </div>
+  <div style="padding:14px 18px 28px">
+    <div style="background:var(--dark,#2b2b2b);background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-radius:18px;padding:24px 18px;margin-bottom:16px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end">
+      <div id="calc-expr" style="font-size:13px;color:var(--gray);min-height:16px;word-break:break-all">&nbsp;</div>
+      <div id="calc-display" style="font-family:'Cormorant Garamond',serif;font-size:38px;font-weight:700;color:var(--dark);word-break:break-all">0</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+      ${keys.flat().map(k=>{
+        const isEq=k==="=";
+        const isOp=["÷","×","−","+"].includes(k);
+        const isFn=["C","±","%"].includes(k);
+        const span=(k==="0")?"grid-column:span 2;":"";
+        const bg=isEq?"var(--rose)":isOp?"var(--teal-light)":isFn?"var(--gray-light)":"var(--white)";
+        const clr=isEq?"#fff":isOp?"var(--teal-dark)":isFn?"var(--gray)":"var(--dark)";
+        const border=isEq?"none":"1px solid var(--border)";
+        return `<button data-calc-key="${k}" style="${span}background:${bg};color:${clr};border:${border};border-radius:14px;padding:16px 0;font-size:17px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">${k}</button>`;
+      }).join("")}
+    </div>
+  </div>`;
+}
+function calcCompute(a,op,b){
+  switch(op){case"+":return a+b;case"−":return a-b;case"×":return a*b;case"÷":return b===0?0:a/b;default:return b;}
+}
+function calcFormat(n){
+  if(!isFinite(n))return"0";
+  const r=Math.round(n*1e10)/1e10;
+  return String(r);
+}
+function calcPressKey(k){
+  const sp=document.getElementById("subpage-container");
+  const disp=sp.querySelector("#calc-display");
+  const expr=sp.querySelector("#calc-expr");
+  if(!disp)return;
+  if(k==="C"){calcCur="0";calcPrev=null;calcOp=null;calcReset=false;expr.innerHTML="&nbsp;";}
+  else if(k==="±"){calcCur=calcFormat(parseFloat(calcCur)*-1);}
+  else if(k==="%"){calcCur=calcFormat(parseFloat(calcCur)/100);}
+  else if(["÷","×","−","+"].includes(k)){
+    if(calcOp&&!calcReset){calcPrev=calcCompute(calcPrev,calcOp,parseFloat(calcCur));}
+    else{calcPrev=parseFloat(calcCur);}
+    calcOp=k;calcReset=true;
+    expr.textContent=`${calcFormat(calcPrev)} ${calcOp}`;
+  }else if(k==="="){
+    if(calcOp!==null){
+      const res=calcCompute(calcPrev,calcOp,parseFloat(calcCur));
+      const exprText=`${calcFormat(calcPrev)} ${calcOp} ${calcCur}`;
+      expr.textContent=`${exprText} =`;
+      calcCur=calcFormat(res);calcPrev=null;calcOp=null;calcReset=true;
+      S.calcHistory=S.calcHistory||[];
+      S.calcHistory.unshift({id:String(Date.now())+Math.random().toString(36).slice(2,6),expr:exprText,result:calcCur,time:Date.now()});
+      if(S.calcHistory.length>50)S.calcHistory.length=50;
+      syncCalcHistory();
+    }
+  }else if(k==="."){
+    if(calcReset){calcCur="0.";calcReset=false;}
+    else if(!calcCur.includes("."))calcCur+=".";
+  }else{
+    if(calcReset||calcCur==="0"){calcCur=k;calcReset=false;}
+    else{calcCur+=k;}
+  }
+  disp.textContent=calcCur;
+}
+
+function openCalcHistory(){
+  if(document.getElementById("calc-history-overlay"))document.getElementById("calc-history-overlay").remove();
+  const hist=S.calcHistory||[];
+  const overlay=document.createElement("div");overlay.className="cat-picker-overlay";overlay.id="calc-history-overlay";
+  const sheet=document.createElement("div");sheet.className="cat-picker-sheet";
+
+  const hdr=document.createElement("div");hdr.style.cssText="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px";
+  const ttl=document.createElement("div");
+  ttl.innerHTML=`<div style="font-size:10px;font-weight:700;color:var(--rose);letter-spacing:.8px;text-transform:uppercase;display:flex;align-items:center;gap:6px"><i class="ti ti-clock-hour-4" style="font-size:14px"></i>RIWAYAT PERHITUNGAN</div>`;
+  const xBtn=document.createElement("button");xBtn.className="hicon";xBtn.innerHTML="<i class=\"ti ti-x\"></i>";xBtn.onclick=()=>overlay.remove();
+  hdr.appendChild(ttl);hdr.appendChild(xBtn);
+
+  const listWrap=document.createElement("div");
+  if(hist.length===0){
+    listWrap.innerHTML=`<div style="text-align:center;padding:28px 16px;color:var(--gray)"><i class="ti ti-clock-hour-4" style="font-size:34px;display:block;margin-bottom:8px;opacity:.4"></i><div style="font-weight:600;margin-bottom:3px">Belum ada riwayat</div><div style="font-size:12px">Hasil perhitungan Anda akan muncul di sini</div></div>`;
+  }else{
+    listWrap.innerHTML=hist.map((h,idx)=>{
+      const dt=h.time?new Date(h.time).toLocaleString("id-ID",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+      return `<div data-calc-hist-idx="${idx}" style="padding:10px 0;border-bottom:1px solid var(--border-light);cursor:pointer">
+        <div style="font-size:11px;color:var(--gray);margin-bottom:2px">${dt}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span style="font-size:13px;color:var(--gray)">${h.expr} =</span>
+          <span style="font-weight:700;font-size:15px;color:var(--dark)">${h.result}</span>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  const btnRow=document.createElement("div");
+  btnRow.style.cssText="display:flex;gap:8px;margin-top:14px";
+  const clearBar=document.createElement("button");
+  clearBar.style.cssText="flex:1;background:var(--danger-bg);color:var(--danger);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13px;cursor:pointer;font-weight:600";
+  clearBar.innerHTML=`<i class="ti ti-trash" style="font-size:15px"></i> Hapus Riwayat`;
+  clearBar.onclick=()=>{
+    showConfirm("Semua riwayat perhitungan akan dihapus secara permanen.",()=>{
+      S.calcHistory=[];overlay.remove();openCalcHistory();
+      syncCalcHistory();
+    });
+  };
+  const closeBar=document.createElement("button");
+  closeBar.className="cat-confirm-btn";closeBar.style.cssText="flex:1";
+  closeBar.innerHTML=`Tutup`;
+  closeBar.onclick=()=>overlay.remove();
+  btnRow.appendChild(clearBar);btnRow.appendChild(closeBar);
+
+  sheet.appendChild(hdr);sheet.appendChild(listWrap);sheet.appendChild(btnRow);
+  overlay.appendChild(sheet);
+  overlay.onclick=e=>{if(e.target===overlay)overlay.remove();};
+  sheet.querySelectorAll("[data-calc-hist-idx]").forEach(row=>{
+    row.onclick=()=>{
+      const h=hist[parseInt(row.dataset.calcHistIdx)];
+      if(h){
+        calcCur=h.result;calcPrev=null;calcOp=null;calcReset=true;
+        const disp=document.querySelector("#calc-display");
+        if(disp)disp.textContent=calcCur;
+      }
+      overlay.remove();
+    };
+  });
+  document.body.appendChild(overlay);
 }
 
 function subBantuan(){
@@ -2433,7 +2706,7 @@ async function loadFromRTDB(){
     const d=snap.val();
     /* Meta/settings & notif TIDAK diload dari RTDB — hanya dari Firestore */
     /* collections */
-    const cols=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan"];
+    const cols=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notes"];
     cols.forEach(col=>{
       if(d[col]){
         let items;
@@ -2448,6 +2721,10 @@ async function loadFromRTDB(){
         S[col]=items;
       }
     });
+    /* Riwayat kalkulator — sinkron langsung tanpa notifikasi (data utilitas, bukan konten wedding) */
+    if(d.calcHistory&&Array.isArray(d.calcHistory.items)){
+      S.calcHistory=d.calcHistory.items.map(it=>{const c={...it};delete c._t;return c;});
+    }
     /* Log notifikasi — format per-item: notifLog/{time} → {msg,icon,time} */
     if(d.notifLog&&typeof d.notifLog==="object"){
       S.notifLog=Object.entries(d.notifLog)
@@ -2497,7 +2774,8 @@ const _colMeta={
   vendors:{label:"Vendor",icon:"ti-building-store"},
   brismed:{label:"Bridesmaid",icon:"ti-user-plus"},
   brismedItems:{label:"Perlengkapan",icon:"ti-package"},
-  persiapan:{label:"Persiapan",icon:"ti-backpack"}
+  persiapan:{label:"Persiapan",icon:"ti-backpack"},
+  notes:{label:"Notes",icon:"ti-notes"}
 };
 function startRTDBListener(){
   if(!_rtdbReady||!_RD||!_uid)return;
@@ -2512,7 +2790,7 @@ function startRTDBListener(){
     const isInitial=_rtFirstSnap;
     const remoteNotifs=[]; /* {msg, icon} yang akan dikirim sebagai push setelah semua kolom diproses */
     /* Update collections if remote is newer */
-    const cols=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan"];
+    const cols=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notes"];
     cols.forEach(col=>{
       if(d[col]){
         let items;
@@ -2549,7 +2827,27 @@ function startRTDBListener(){
         }
       }
     });
-    if(changed){renderPage(curTab);showSyncBadge();}
+    if(changed){
+      renderPage(curTab);showSyncBadge();
+      /* Refresh subpage Notes jika sedang terbuka */
+      const spNotes=document.getElementById("subpage-container");
+      if(spNotes&&spNotes.classList.contains("open")){
+        if(spNotes.querySelector("#notes-add-btn")){openSub("notes");}
+        else if(curNoteId&&spNotes.querySelector("#notes-delete-btn")){
+          if(S.notesList.find(x=>x.id===curNoteId))openSub("notes-view");else openSub("notes");
+        }
+      }
+    }
+    /* Riwayat kalkulator — sinkron langsung tanpa notifikasi (data utilitas) */
+    if(d.calcHistory&&Array.isArray(d.calcHistory.items)){
+      const remoteHist=d.calcHistory.items.map(it=>{const c={...it};delete c._t;return c;});
+      const localHistStr=JSON.stringify(S.calcHistory||[]);
+      const remoteHistStr=JSON.stringify(remoteHist);
+      if(localHistStr!==remoteHistStr&&!isRecentLocalWrite("calcHistory","_all")){
+        S.calcHistory=remoteHist;
+        showSyncBadge();
+      }
+    }
     /* Sinkron realtime log notifikasi dari perangkat lain */
     if(d.notifLog&&typeof d.notifLog==="object"){
       const remoteLog=Object.entries(d.notifLog)
@@ -2624,6 +2922,8 @@ async function syncPersiapan(id){
   const t=id?(S.persiapan||[]).find(x=>String(x.id)===String(id)):(S.persiapan||[])[(S.persiapan||[]).length-1];
   if(t)await fbSave("persiapan",t);
 }
+async function syncNotes(){await fbSave("notes");}
+async function syncCalcHistory(){await fbSave("calcHistory");}
 async function syncSettings(){await fbSaveMeta("settings",{couple:S.couple,income:S.income,lang:S.lang,darkMode:S.darkMode,themeId:S.themeId||"rosegold",profilePhoto:"Foto_Profil.jpeg"||null,coverPhoto:"Cover_Profil.jpeg"||null,waLink:S.waLink||"",waTemplate:S.waTemplate||""});}
 async function syncNotif(){await fbSaveMeta("notif",{...S.notif});}
 let _notifSyncTmr=null;
@@ -2943,14 +3243,15 @@ document.addEventListener("click",function(e){
   var _del=delItem;
   delItem=function(type,id){
     const map={tx:"transactions",ses:"seserahan",souvenir:"souvenir",guest:"guests",doc:"documents",pers:"persiapan",vendor:"vendors",brismed:"brismed","brismed-shared-item":"brismedItems"};
-    if(!confirm(L("itemDeleted")+"?"))return;
-    /* Pre-mark agar listener tidak menimpa state lokal saat addNotif menulis ke notifLog */
-    const col=map[type];if(col)markLocalWrite(col,"_all");
-    if(type==="brismed"){if(S.brismed)S.brismed=S.brismed.filter(x=>String(x.id)!==String(id));syncBrismedBudget();closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");fbDelete("brismed",id);return;}
-    if(type==="brismed-shared-item"){if(S.brismedItems)S.brismedItems=S.brismedItems.filter(x=>String(x.id)!==String(id));closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");fbDelete("brismedItems",id);return;}
-    if(col)S[col]=S[col].filter(x=>String(x.id)!==String(id));
-    closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");
-    if(col)fbDelete(col,id);
+    showConfirm("Item ini akan dihapus secara permanen.",()=>{
+      /* Pre-mark agar listener tidak menimpa state lokal saat addNotif menulis ke notifLog */
+      const col=map[type];if(col)markLocalWrite(col,"_all");
+      if(type==="brismed"){if(S.brismed)S.brismed=S.brismed.filter(x=>String(x.id)!==String(id));syncBrismedBudget();closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");fbDelete("brismed",id);return;}
+      if(type==="brismed-shared-item"){if(S.brismedItems)S.brismedItems=S.brismedItems.filter(x=>String(x.id)!==String(id));closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");fbDelete("brismedItems",id);return;}
+      if(col)S[col]=S[col].filter(x=>String(x.id)!==String(id));
+      closeModal();renderPage(curTab);showToast(L("itemDeleted"));addNotif("Item berhasil dihapus","ti-trash");
+      if(col)fbDelete(col,id);
+    });
   };
   /* --- saveDetail --- */
   var _sDet=saveDetail;
