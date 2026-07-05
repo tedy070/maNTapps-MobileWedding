@@ -81,7 +81,7 @@ textarea.input-field:focus{border-color:var(--teal)}
 .back-btn{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--white);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--gray);transition:all .2s;flex-shrink:0}
 .doc-row{display:flex;gap:13px;align-items:flex-start;padding:14px 16px;background:var(--white);border-radius:14px;margin:0 14px 10px;border:1px solid var(--border);transition:all .2s}
 .circle-check{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;transition:all .2s;cursor:pointer}
-.vendor-img{height:110px;background:var(--gray-light);border-radius:14px;display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:12px;overflow:hidden}
+.vendor-img{aspect-ratio:16/9;background:var(--gray-light);border-radius:14px;display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:12px;overflow:hidden}
 .cat-tag{position:absolute;top:9px;right:9px;background:var(--rose-dark);color:#fff;font-size:10px;font-weight:700;padding:4px 10px;border-radius:20px;letter-spacing:.5px;text-transform:uppercase}
 .rsvp-seg{padding:12px 10px;border-radius:12px;border:1.5px solid var(--border);background:var(--white);cursor:pointer;text-align:center;font-family:"DM Sans",sans-serif;font-size:13px;transition:all .18px}
 .rsvp-seg.active{border-color:var(--rose);color:var(--rose);background:var(--pink-bg)}
@@ -289,7 +289,8 @@ let docSt="Belum Diurus",vOk=false,selTheme=null;
 let brmGGroup="Keluarga",brmGRsvp="Menunggu",brmGCount=1,brmGVip=false;
 let brmItemStatus="Belum Dibeli";
 let pickerSel="",pickerCb=null;
-let vendorPhoto=null,fileInputCb=null;
+let vendorPhoto=null,vendorPhotoRatio="16:9",fileInputCb=null;
+const RATIO_MAP={"16:9":16/9,"4:5":4/5};
 
 const L=k=>(TR[S.lang]||TR.id)[k]||k;
 const fmt=n=>"Rp "+Math.round(n).toLocaleString("id-ID");
@@ -394,6 +395,120 @@ document.getElementById("file-input").addEventListener("change",function(){
   r.readAsDataURL(f);this.value="";
 });
 function pickPhoto(cb){fileInputCb=cb;document.getElementById("file-input").click();}
+
+/* ── Image Cropper (drag untuk geser, slider untuk zoom, pilih rasio Lanskap/Potrait) ── */
+function openCropper(dataUrl,initialRatioKey,onDone){
+  const ratioKeys=Object.keys(RATIO_MAP);
+  let curRatioKey=RATIO_MAP[initialRatioKey]?initialRatioKey:ratioKeys[0];
+  const ov=document.createElement("div");
+  ov.id="crop-overlay";
+  ov.style.cssText="position:fixed;inset:0;background:#000;z-index:9999;display:flex;flex-direction:column";
+  ov.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;flex-shrink:0">
+      <button id="crop-cancel" style="background:none;border:none;color:#fff;font-size:14px;font-family:'DM Sans',sans-serif;cursor:pointer;padding:6px 4px">Batal</button>
+      <span style="font-weight:700;font-size:14px;color:#fff;font-family:'DM Sans',sans-serif">Sesuaikan Foto</span>
+      <button id="crop-confirm" style="background:none;border:none;color:#FF9F0A;font-weight:700;font-size:14px;font-family:'DM Sans',sans-serif;cursor:pointer;padding:6px 4px">Gunakan</button>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;padding:0 16px 12px;flex-shrink:0">
+      <button data-crop-ratio="16:9" class="crop-ratio-btn" style="display:flex;align-items:center;gap:6px;border-radius:20px;padding:7px 16px;font-size:12.5px;font-weight:600;font-family:'DM Sans',sans-serif;cursor:pointer;border:1.5px solid rgba(255,255,255,.3);background:transparent;color:#fff"><i class="ti ti-rectangle" style="font-size:15px"></i>Lanskap</button>
+      <button data-crop-ratio="4:5" class="crop-ratio-btn" style="display:flex;align-items:center;gap:6px;border-radius:20px;padding:7px 16px;font-size:12.5px;font-weight:600;font-family:'DM Sans',sans-serif;cursor:pointer;border:1.5px solid rgba(255,255,255,.3);background:transparent;color:#fff"><i class="ti ti-rectangle-vertical" style="font-size:15px"></i>Potrait</button>
+    </div>
+    <div id="crop-stage" style="flex:1;position:relative;overflow:hidden;touch-action:none;display:flex;align-items:center;justify-content:center;background:#111;min-height:0">
+      <div id="crop-frame" style="position:relative;overflow:hidden;width:min(92vw,480px);box-shadow:0 0 0 2000px rgba(0,0,0,.65);border-radius:10px;touch-action:none">
+        <img id="crop-img" src="${dataUrl}" draggable="false" style="position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;max-width:none;pointer-events:none">
+      </div>
+    </div>
+    <div style="padding:14px 24px calc(18px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;flex-shrink:0">
+      <i class="ti ti-photo" style="color:#8e8e93;font-size:13px"></i>
+      <input id="crop-zoom" type="range" min="100" max="300" value="100" style="flex:1;accent-color:#FF9F0A">
+      <i class="ti ti-photo" style="color:#fff;font-size:20px"></i>
+    </div>`;
+  document.body.appendChild(ov);
+
+  const img=ov.querySelector("#crop-img");
+  const frame=ov.querySelector("#crop-frame");
+  const zoomSlider=ov.querySelector("#crop-zoom");
+  const ratioBtns=ov.querySelectorAll("[data-crop-ratio]");
+  let baseScale=1,scale=1,tx=0,ty=0,natW=0,natH=0,frameW=0,frameH=0,dragging=false,startX=0,startY=0,startTx=0,startTy=0;
+
+  function markActiveRatioBtn(){
+    ratioBtns.forEach(b=>{
+      const on=b.dataset.cropRatio===curRatioKey;
+      b.style.background=on?"#fff":"transparent";
+      b.style.color=on?"#000":"#fff";
+      b.style.borderColor=on?"#fff":"rgba(255,255,255,.3)";
+    });
+  }
+  function clampPan(){
+    const w=natW*scale,h=natH*scale;
+    tx=Math.min(0,Math.max(frameW-w,tx));
+    ty=Math.min(0,Math.max(frameH-h,ty));
+  }
+  function applyTransform(){img.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`;}
+  function layoutFrame(){
+    frame.style.aspectRatio=RATIO_MAP[curRatioKey];
+    frameW=frame.clientWidth;frameH=frame.clientHeight;
+    baseScale=Math.max(frameW/natW,frameH/natH);
+    scale=baseScale;
+    tx=(frameW-natW*scale)/2;ty=(frameH-natH*scale)/2;
+    zoomSlider.value=100;
+    applyTransform();
+  }
+  function initLayout(){
+    natW=img.naturalWidth||1;natH=img.naturalHeight||1;
+    layoutFrame();
+  }
+  if(img.complete&&img.naturalWidth)initLayout();else img.onload=initLayout;
+
+  ratioBtns.forEach(b=>{b.onclick=()=>{curRatioKey=b.dataset.cropRatio;markActiveRatioBtn();layoutFrame();};});
+  markActiveRatioBtn();
+
+  zoomSlider.oninput=()=>{
+    const pct=parseFloat(zoomSlider.value)/100;
+    const newScale=baseScale*pct;
+    const cx=frameW/2,cy=frameH/2;
+    const relX=(cx-tx)/scale,relY=(cy-ty)/scale;
+    scale=newScale;
+    tx=cx-relX*scale;ty=cy-relY*scale;
+    clampPan();applyTransform();
+  };
+  function getPoint(e){return e.touches&&e.touches[0]?e.touches[0]:e;}
+  function pointerDown(e){dragging=true;const p=getPoint(e);startX=p.clientX;startY=p.clientY;startTx=tx;startTy=ty;}
+  function pointerMove(e){
+    if(!dragging)return;
+    const p=getPoint(e);
+    tx=startTx+(p.clientX-startX);ty=startTy+(p.clientY-startY);
+    clampPan();applyTransform();
+    if(e.cancelable)e.preventDefault();
+  }
+  function pointerUp(){dragging=false;}
+  frame.addEventListener("mousedown",pointerDown);
+  window.addEventListener("mousemove",pointerMove);
+  window.addEventListener("mouseup",pointerUp);
+  frame.addEventListener("touchstart",pointerDown,{passive:true});
+  frame.addEventListener("touchmove",pointerMove,{passive:false});
+  frame.addEventListener("touchend",pointerUp);
+
+  function cleanup(){
+    window.removeEventListener("mousemove",pointerMove);
+    window.removeEventListener("mouseup",pointerUp);
+    ov.remove();
+  }
+  ov.querySelector("#crop-cancel").onclick=()=>cleanup();
+  ov.querySelector("#crop-confirm").onclick=async()=>{
+    const ratioVal=RATIO_MAP[curRatioKey];
+    const outW=1000,outH=Math.max(1,Math.round(outW/ratioVal));
+    const canvas=document.createElement("canvas");
+    canvas.width=outW;canvas.height=outH;
+    const ctx=canvas.getContext("2d");
+    const sx=(0-tx)/scale,sy=(0-ty)/scale,sw=frameW/scale,sh=frameH/scale;
+    ctx.drawImage(img,sx,sy,sw,sh,0,0,outW,outH);
+    let out=canvas.toDataURL("image/jpeg",.85);
+    if(out.length>1900000)out=await compressImageUnderLimit(out,1900000);
+    cleanup();
+    onDone(out,curRatioKey);
+  };
+}
 
 
 /* ── Money ── */
@@ -1221,7 +1336,8 @@ function pgDokumen(){
 function vendorCard(v){
   const refId="vnd_"+v.id;const paid=getPaidAmount(refId);const warn=getBudgetWarning(v.cost,paid);const pct=v.cost>0?Math.min(100,Math.round(paid/v.cost*100)):0;
   const imgH=v.photo?`<img src="${v.photo}" style="width:100%;height:100%;object-fit:cover">`:`<i class="ti ${catIcon(v.cat)}" style="font-size:38px;color:var(--gray)"></i>`;
-  return `<div class="card"><div class="vendor-img">${imgH}<span class="cat-tag">${v.cat}</span></div>
+  const imgRatio=RATIO_MAP[v.photoRatio]||RATIO_MAP["16:9"];
+  return `<div class="card"><div class="vendor-img" style="aspect-ratio:${imgRatio}">${imgH}<span class="cat-tag">${v.cat}</span></div>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="flex:1"><div style="font-weight:700;font-size:15px">${v.name}</div><div style="font-size:12.5px;color:var(--gray);margin-top:2px">${v.desc}</div></div>
     <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
       <button class="edit-btn" data-edit-vendor="${v.id}"><i class="ti ti-pencil" style="font-size:13px"></i></button>
@@ -1335,10 +1451,13 @@ function bindModalEvents(type,id,brmId){
   };});
   const vpBtn=mc.querySelector("#vendor-photo-btn");
   if(vpBtn)vpBtn.onclick=()=>pickPhoto(d=>{
-    vendorPhoto=d;
-    const prev=mc.querySelector("#vendor-photo-preview");
-    if(prev){prev.innerHTML="";const img=document.createElement("img");img.src=d;img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:10px";prev.appendChild(img);}
-    const ov2=mc.querySelector("#vendor-photo-overlay");if(ov2){ov2.style.display="flex";ov2.textContent=L("changePhoto");}
+    openCropper(d,vendorPhotoRatio,(cropped,ratioKey)=>{
+      vendorPhoto=cropped;vendorPhotoRatio=ratioKey;
+      if(vpBtn)vpBtn.style.aspectRatio=RATIO_MAP[ratioKey];
+      const prev=mc.querySelector("#vendor-photo-preview");
+      if(prev){prev.innerHTML="";const img=document.createElement("img");img.src=cropped;img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:10px";prev.appendChild(img);}
+      const ov2=mc.querySelector("#vendor-photo-overlay");if(ov2){ov2.style.display="flex";ov2.textContent=L("changePhoto");}
+    });
   });
 }
 
@@ -1944,13 +2063,14 @@ function buildVendorForm(id){
   const ex=id?S.vendors.find(x=>String(x.id)===String(id)):null;
   if(ex)vOk=ex.ok;else vOk=false;
   vendorPhoto=ex?(ex.photo||null):null;
+  vendorPhotoRatio=ex?(ex.photoRatio||"16:9"):"16:9";
   const isEdit=!!ex;
   const photoContent=vendorPhoto
     ?`<img src="${vendorPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:10px">`
     :`<div style="display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--gray)"><i class="ti ti-camera-plus" style="font-size:26px"></i><span style="font-size:12px">${L("addPhoto")}</span></div>`;
   return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><div class="modal-title">${isEdit?L("editVendor"):L("addVendor")}</div><button class="hicon" id="modal-close"><i class="ti ti-x"></i></button></div>
 <span class="field-label">${L("vendorPhoto")}</span>
-<div class="photo-box" id="vendor-photo-btn" style="height:100px;margin-top:6px">
+<div class="photo-box" id="vendor-photo-btn" style="aspect-ratio:${RATIO_MAP[vendorPhotoRatio]||RATIO_MAP["16:9"]};width:100%;margin-top:6px">
   <div id="vendor-photo-preview" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center">${photoContent}</div>
   <div class="photo-overlay" id="vendor-photo-overlay" style="${vendorPhoto?"display:flex":"display:none"}">${L("changePhoto")}</div>
 </div>
@@ -1985,9 +2105,10 @@ function saveVendor(id){
   const notes=(document.getElementById("m-v-notes").value||"");
   const link=(document.getElementById("m-v-link")||{}).value||"";
   const photo=vendorPhoto;
-  if(id){const v=S.vendors.find(x=>String(x.id)===String(id));if(v)Object.assign(v,{name,cat,desc,phone,email,cost,ok:vOk,notes,photo,link});showToast(L("vendorUpdated"));addNotif("Vendor \""+name+"\" diperbarui","ti-building-store");}
-  else{S.vendors.push({id:Date.now(),name,cat,desc,phone,email,cost,ok:false,notes,photo,link});showToast(L("vendorAdded"));addNotif("Vendor \""+name+"\" ditambahkan","ti-building-store");}
-  closeModal();renderPage("vendor");vendorPhoto=null;
+  const photoRatio=vendorPhotoRatio;
+  if(id){const v=S.vendors.find(x=>String(x.id)===String(id));if(v)Object.assign(v,{name,cat,desc,phone,email,cost,ok:vOk,notes,photo,photoRatio,link});showToast(L("vendorUpdated"));addNotif("Vendor \""+name+"\" diperbarui","ti-building-store");}
+  else{S.vendors.push({id:Date.now(),name,cat,desc,phone,email,cost,ok:false,notes,photo,photoRatio,link});showToast(L("vendorAdded"));addNotif("Vendor \""+name+"\" ditambahkan","ti-building-store");}
+  closeModal();renderPage("vendor");vendorPhoto=null;vendorPhotoRatio="16:9";
 }
 
 /* ── BRISMED FORMS ── */
