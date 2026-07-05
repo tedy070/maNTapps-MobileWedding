@@ -752,6 +752,15 @@ function pgRingkasan(){
 
   return `<div class="hero-banner" style="background:${bg}"><h1>${L("budget")}</h1><p>${L("greeting")} ${S.couple.p1} &amp; ${S.couple.p2}, ${L("greetingSub")}</p></div>
   <div style="height:14px"></div>
+  <div class="card" style="background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-color:var(--teal)">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div style="font-size:9.5px;font-weight:600;color:var(--teal-dark);letter-spacing:.6px;text-transform:uppercase;margin-bottom:5px">${L("totalBalance")}</div>
+        <div style="font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:700;color:${saldo<0?"var(--danger)":"var(--teal-dark)"};line-height:1">${fmt(saldo)}</div>
+      </div>
+      <div style="width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-wallet" style="font-size:22px;color:var(--teal-dark)"></i></div>
+    </div>
+  </div>
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <span style="font-weight:600;font-size:15px">${L("budget")}</span>
@@ -760,7 +769,7 @@ function pgRingkasan(){
     </div>
     <div style="display:flex;gap:0;margin-bottom:11px">
       <div data-tx-history="in" style="flex:1;cursor:pointer">
-        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px;display:flex;align-items:center;gap:3px">${L("income")}<i class="ti ti-chevron-right" style="font-size:11px"></i></div>
+        <div style="font-size:9.5px;font-weight:600;color:var(--gray);letter-spacing:.6px;text-transform:uppercase;margin-bottom:3px;display:flex;align-items:center;gap:3px">Pemasukan<i class="ti ti-chevron-right" style="font-size:11px"></i></div>
         <div style="font-size:15px;font-weight:700;color:var(--teal)">${fmt(allIn)}</div>
         <div style="font-size:10px;color:var(--gray);margin-top:2px">${S.transactions.filter(tx=>tx.type==="in").length} transaksi masuk</div>
       </div>
@@ -773,15 +782,6 @@ function pgRingkasan(){
     <div class="progress-bar" style="margin-bottom:10px"><div class="progress-fill" style="width:${progW}%;background:${progW>80?"var(--danger)":progW>60?"var(--amber)":"var(--teal)"}"></div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       ${saldo<0?`<div style="background:var(--danger-bg);padding:6px 10px;border-radius:8px;display:inline-flex;align-items:center;gap:4px"><i class="ti ti-alert-triangle" style="font-size:12px;color:var(--danger)"></i><span style="font-size:11px;font-weight:700;color:var(--danger)">Melebihi anggaran</span></div>`:""}
-    </div>
-  </div>
-  <div class="card" style="background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-color:var(--teal)">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div>
-        <div style="font-size:9.5px;font-weight:600;color:var(--teal-dark);letter-spacing:.6px;text-transform:uppercase;margin-bottom:5px">${L("totalBalance")}</div>
-        <div style="font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:700;color:${saldo<0?"var(--danger)":"var(--teal-dark)"};line-height:1">${fmt(saldo)}</div>
-      </div>
-      <div style="width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-wallet" style="font-size:22px;color:var(--teal-dark)"></i></div>
     </div>
   </div>
   ${(()=>{
