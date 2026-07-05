@@ -2711,6 +2711,11 @@ const FB_CONFIG = {
 let _db=null,_auth=null,_uid=null,_fbReady=false,_FS=null,_AU=null;
 let _rtdb=null,_RD=null,_rtdbReady=false; /* Realtime Database */
 const rtPath=(path)=>`users/${_uid}/${path}`;
+/* Nama koleksi di RTDB terkadang berbeda dari nama properti state lokal.
+   "notes" (RTDB) disimpan di state sebagai S.notesList — map di sini agar
+   fbSave/fbDelete/loadFromRTDB/listener semuanya baca-tulis ke properti yang benar. */
+const RTDB_STATE_KEY={notes:"notesList"};
+const stateKey=col=>RTDB_STATE_KEY[col]||col;
 
 /* userDocRef & userColRef tidak digunakan — collections hanya ke RTDB */
 
@@ -2738,7 +2743,7 @@ async function fbSave(col,item){
   try{
     markLocalWrite(col,"_all");
     /* Pastikan id selalu string agar lolos validasi RTDB rules */
-    const arr=(S[col]||[]).map(it=>({...it,id:String(it.id)}));
+    const arr=(S[stateKey(col)]||[]).map(it=>({...it,id:String(it.id)}));
     const clean=JSON.parse(JSON.stringify({items:arr,_t:Date.now()}));
     const ref=_RD.ref(_rtdb,rtPath(col));
     await _RD.set(ref,clean);
@@ -2754,7 +2759,7 @@ async function fbDelete(col,id){
   if(!_rtdbReady||!_RD||!_uid)return;
   try{
     markLocalWrite(col,"_all");
-    const arr=(S[col]||[]).map(it=>({...it,id:String(it.id)}));
+    const arr=(S[stateKey(col)]||[]).map(it=>({...it,id:String(it.id)}));
     const clean=JSON.parse(JSON.stringify({items:arr,_t:Date.now()}));
     const ref=_RD.ref(_rtdb,rtPath(col));
     await _RD.set(ref,clean);
@@ -2800,7 +2805,7 @@ async function loadFromRTDB(){
           items=Object.values(d[col]).filter(v=>v&&typeof v==="object"&&!Array.isArray(v)&&v.id!==undefined).map(it=>{const c={...it};delete c._t;return c;});
         }
         if(col==="transactions")items.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
-        S[col]=items;
+        S[stateKey(col)]=items;
       }
     });
     /* Riwayat kalkulator — sinkron langsung tanpa notifikasi (data utilitas, bukan konten wedding) */
@@ -2884,7 +2889,8 @@ function startRTDBListener(){
           items=Object.values(d[col]).filter(v=>v&&typeof v==="object"&&!Array.isArray(v)&&v.id!==undefined).map(it=>{const c={...it};delete c._t;return c;});
         }
         if(col==="transactions")items.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
-        const localStr=JSON.stringify(S[col]);
+        const sk=stateKey(col);
+        const localStr=JSON.stringify(S[sk]);
         const remoteStr=JSON.stringify(items);
         if(localStr!==remoteStr){
           if(isRecentLocalWrite(col,"_all")){
@@ -2892,7 +2898,7 @@ function startRTDBListener(){
           }else{
             /* Perubahan dari perangkat lain — update state & deteksi item baru/berubah */
             if(!isInitial){
-              const oldMap={};(S[col]||[]).forEach(it=>{oldMap[String(it.id)]=it;});
+              const oldMap={};(S[sk]||[]).forEach(it=>{oldMap[String(it.id)]=it;});
               const meta=_colMeta[col]||{label:col,icon:"ti-bell"};
               items.forEach(it=>{
                 const prev=oldMap[String(it.id)];
@@ -2904,7 +2910,7 @@ function startRTDBListener(){
                 }
               });
             }
-            S[col]=items;changed=true;
+            S[sk]=items;changed=true;
           }
         }
       }
