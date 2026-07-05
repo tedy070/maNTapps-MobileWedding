@@ -416,18 +416,20 @@ function openCropper(dataUrl,initialRatioKey,onDone){
     <div id="crop-stage" style="flex:1;position:relative;overflow:hidden;touch-action:none;display:flex;align-items:center;justify-content:center;background:#111;min-height:0">
       <div id="crop-frame" style="position:relative;overflow:hidden;width:min(92vw,480px);box-shadow:0 0 0 2000px rgba(0,0,0,.65);border-radius:10px;touch-action:none">
         <img id="crop-img" src="${dataUrl}" draggable="false" style="position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;max-width:none;pointer-events:none">
+        <div style="position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.55) 1px,transparent 1px);background-size:33.334% 33.334%"></div>
       </div>
     </div>
-    <div style="padding:14px 24px calc(18px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;flex-shrink:0">
-      <i class="ti ti-photo" style="color:#8e8e93;font-size:13px"></i>
-      <input id="crop-zoom" type="range" min="100" max="300" value="100" style="flex:1;accent-color:#FF9F0A">
-      <i class="ti ti-photo" style="color:#fff;font-size:20px"></i>
+    <div style="padding:12px 20px calc(18px + env(safe-area-inset-bottom));flex-shrink:0">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:9px;color:#8e8e93;font-size:11px;font-family:'DM Sans',sans-serif"><i class="ti ti-zoom-in" style="font-size:13px"></i>Level Zoom</div>
+      <div id="crop-zoom-grid" style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px">
+        ${[100,130,160,200,250,300].map(p=>`<button data-crop-zoom="${p}" class="crop-zoom-btn" style="padding:9px 0;border-radius:10px;border:1.5px solid rgba(255,255,255,.25);background:transparent;color:#fff;font-size:11.5px;font-weight:600;font-family:'DM Sans',sans-serif;cursor:pointer">${p}%</button>`).join("")}
+      </div>
     </div>`;
   document.body.appendChild(ov);
 
   const img=ov.querySelector("#crop-img");
   const frame=ov.querySelector("#crop-frame");
-  const zoomSlider=ov.querySelector("#crop-zoom");
+  const zoomBtns=ov.querySelectorAll("[data-crop-zoom]");
   const ratioBtns=ov.querySelectorAll("[data-crop-ratio]");
   let baseScale=1,scale=1,tx=0,ty=0,natW=0,natH=0,frameW=0,frameH=0,dragging=false,startX=0,startY=0,startTx=0,startTy=0;
 
@@ -437,6 +439,14 @@ function openCropper(dataUrl,initialRatioKey,onDone){
       b.style.background=on?"#fff":"transparent";
       b.style.color=on?"#000":"#fff";
       b.style.borderColor=on?"#fff":"rgba(255,255,255,.3)";
+    });
+  }
+  function markActiveZoomBtn(pct){
+    zoomBtns.forEach(b=>{
+      const on=parseInt(b.dataset.cropZoom)===pct;
+      b.style.background=on?"#fff":"transparent";
+      b.style.color=on?"#000":"#fff";
+      b.style.borderColor=on?"#fff":"rgba(255,255,255,.25)";
     });
   }
   function clampPan(){
@@ -451,7 +461,7 @@ function openCropper(dataUrl,initialRatioKey,onDone){
     baseScale=Math.max(frameW/natW,frameH/natH);
     scale=baseScale;
     tx=(frameW-natW*scale)/2;ty=(frameH-natH*scale)/2;
-    zoomSlider.value=100;
+    markActiveZoomBtn(100);
     applyTransform();
   }
   function initLayout(){
@@ -463,15 +473,16 @@ function openCropper(dataUrl,initialRatioKey,onDone){
   ratioBtns.forEach(b=>{b.onclick=()=>{curRatioKey=b.dataset.cropRatio;markActiveRatioBtn();layoutFrame();};});
   markActiveRatioBtn();
 
-  zoomSlider.oninput=()=>{
-    const pct=parseFloat(zoomSlider.value)/100;
-    const newScale=baseScale*pct;
+  function setZoomPct(pct){
+    const newScale=baseScale*(pct/100);
     const cx=frameW/2,cy=frameH/2;
     const relX=(cx-tx)/scale,relY=(cy-ty)/scale;
     scale=newScale;
     tx=cx-relX*scale;ty=cy-relY*scale;
     clampPan();applyTransform();
-  };
+    markActiveZoomBtn(pct);
+  }
+  zoomBtns.forEach(b=>{b.onclick=()=>setZoomPct(parseInt(b.dataset.cropZoom));});
   function getPoint(e){return e.touches&&e.touches[0]?e.touches[0]:e;}
   function pointerDown(e){dragging=true;const p=getPoint(e);startX=p.clientX;startY=p.clientY;startTx=tx;startTy=ty;}
   function pointerMove(e){
