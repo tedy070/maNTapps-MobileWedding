@@ -554,8 +554,10 @@ function showToast(msg){
 function showConfirm(message,onConfirm,opts){
   opts=opts||{};
   if(document.getElementById("confirm-overlay"))document.getElementById("confirm-overlay").remove();
-  const overlay=document.createElement("div");overlay.className="cat-picker-overlay";overlay.id="confirm-overlay";
-  const sheet=document.createElement("div");sheet.className="cat-picker-sheet";sheet.style.maxWidth="360px";
+  const overlay=document.createElement("div");overlay.id="confirm-overlay";
+  overlay.style.cssText="position:fixed;inset:0;background:rgba(30,15,10,.6);z-index:300;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(3px)";
+  const sheet=document.createElement("div");
+  sheet.style.cssText="background:var(--cream);border-radius:22px;padding:22px 20px;width:100%;max-width:340px;max-height:60vh;overflow-y:auto;transform:translateY(14vh);box-shadow:0 12px 36px rgba(0,0,0,.22)";
 
   const icoWrap=document.createElement("div");
   icoWrap.style.cssText="width:52px;height:52px;border-radius:50%;background:var(--danger-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 14px";
