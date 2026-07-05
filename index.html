@@ -248,8 +248,6 @@ const S={
 };
 
 const CATS=[
-  {id:"Tabungan",name:"Tabungan",sub:"Dana Pernikahan",icon:"ti-coins",bg:"#EEF3FB",ic:"#4A6FA5"},
-  {id:"Bonus",name:"Bonus",sub:"Dana Pernikahan",icon:"ti-rosette-discount-check",bg:"#F0F7F4",ic:"#2A7A5C"},
   {id:"Adm. Dokumen",name:"Adm. Dokumen",sub:"KUA & Legalitas",icon:"ti-file-description",bg:"#F0F7F4",ic:"#2A7A5C"},
   {id:"Prayer Set",name:"Prayer Set",sub:"Perlengkapan Ibadah",icon:"ti-book",bg:"#FEF3E2",ic:"#8B5E1A"},
   {id:"Toiletries",name:"Toiletries",sub:"Perlengkapan Mandi",icon:"ti-droplet",bg:"#EAF5FE",ic:"#1A6FA5"},
@@ -268,7 +266,11 @@ const CATS=[
   {id:"Bridesmaid",name:"Bridesmaid",sub:"Perlengkapan Bridesmaid",icon:"ti-dress",bg:"#FDE8F2",ic:"#C0637D"},
   {id:"Lain-Lain",name:"Lain-Lain",sub:"Kategori Lainnya",icon:"ti-box",bg:"#F0EBE6",ic:"#6B6460"}
 ];
-const CMAP=Object.fromEntries(CATS.map(c=>[c.id,c]));
+const CATS_INCOME=[
+  {id:"Tabungan",name:"Tabungan",sub:"Dana Pernikahan",icon:"ti-coins",bg:"#EEF3FB",ic:"#4A6FA5"},
+  {id:"Bonus",name:"Bonus",sub:"Dana Pernikahan",icon:"ti-rosette-discount-check",bg:"#F0F7F4",ic:"#2A7A5C"}
+];
+const CMAP=Object.fromEntries([...CATS,...CATS_INCOME].map(c=>[c.id,c]));
 const getCat=id=>CMAP[id]||CATS[CATS.length-1];
 const catIcon=id=>{const m=CMAP[id];return m?m.icon:"ti-box";};
 
@@ -344,11 +346,55 @@ function openWaPreview(guestId,mode){
 function closeWaModal(){document.getElementById("wa-modal-overlay").classList.remove("open");}
 
 /* ── Photo picker ── */
+function compressImage(dataUrl,maxDim,quality){
+  return new Promise((resolve)=>{
+    const img=new Image();
+    img.onload=()=>{
+      let w=img.width,h=img.height;
+      if(w>maxDim||h>maxDim){
+        if(w>h){h=Math.round(h*(maxDim/w));w=maxDim;}
+        else{w=Math.round(w*(maxDim/h));h=maxDim;}
+      }
+      const canvas=document.createElement("canvas");
+      canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext("2d");
+      ctx.drawImage(img,0,0,w,h);
+      resolve(canvas.toDataURL("image/jpeg",quality));
+    };
+    img.onerror=()=>resolve(dataUrl);
+    img.src=dataUrl;
+  });
+}
+async function compressImageUnderLimit(dataUrl,maxChars){
+  /* Coba beberapa tingkat resize/kualitas sampai ukurannya aman untuk disimpan */
+  const steps=[[1280,.8],[1000,.72],[800,.65],[600,.55],[480,.45]];
+  let out=dataUrl;
+  for(const [dim,q] of steps){
+    out=await compressImage(dataUrl,dim,q);
+    if(out.length<=maxChars)return out;
+  }
+  return out;
+}
 document.getElementById("file-input").addEventListener("change",function(){
   const f=this.files[0];if(!f||!fileInputCb)return;
-  const r=new FileReader();r.onload=e=>{fileInputCb(e.target.result);fileInputCb=null;};r.readAsDataURL(f);this.value="";
+  const r=new FileReader();
+  r.onload=async e=>{
+    const cb=fileInputCb;fileInputCb=null;
+    try{
+      const compressed=await compressImageUnderLimit(e.target.result,1900000);
+      if(compressed.length>1900000){
+        showToast("⚠️ Foto terlalu besar, coba gunakan foto lain");
+        return;
+      }
+      cb(compressed);
+    }catch(err){
+      cb(e.target.result);
+    }
+  };
+  r.readAsDataURL(f);this.value="";
 });
 function pickPhoto(cb){fileInputCb=cb;document.getElementById("file-input").click();}
+
 
 /* ── Money ── */
 function bindMoney(id){const el=document.getElementById(id);if(el)el.addEventListener("input",function(){this.value=fmtMoney(this.value);});}
@@ -1228,9 +1274,10 @@ function bindModalEvents(type,id,brmId){
     btn.onclick=()=>{
       const ctx=btn.dataset.catCtx;
       const hid=document.getElementById("cat-hid-"+ctx);
+      const useIncome=ctx==="tx"&&txType==="in";
       openCatPicker(hid?hid.value:"",v=>{
         if(hid)hid.value=v;updateCatTrigger(ctx,v);
-      });
+      },useIncome?CATS_INCOME:undefined);
     };
   });
   const _brmId=brmId||mc.dataset.brmId;
@@ -1267,7 +1314,7 @@ function bindModalEvents(type,id,brmId){
   mc.querySelectorAll("[data-g-viplevel]").forEach(p=>{p.onclick=()=>{gVipLevel=p.dataset.gViplevel;mc.querySelectorAll("[data-g-viplevel]").forEach(x=>{x.classList.toggle("active",x===p);x.style.cssText=x===p?(x.dataset.gViplevel==="VIP"?"flex:1;text-align:center;background:var(--amber-bg);border-color:var(--amber);color:var(--amber)":x.dataset.gViplevel==="VVIP"?"flex:1;text-align:center;background:linear-gradient(135deg,var(--rose),var(--rose-dark));border-color:var(--rose-dark);color:#fff":"flex:1;text-align:center"):"flex:1;text-align:center";});};});
   const minus=mc.querySelector("#g-cnt-minus");const plus=mc.querySelector("#g-cnt-plus");const disp=mc.querySelector("#g-cnt-disp");
   if(minus)minus.onclick=()=>{if(gCount>1){gCount--;if(disp)disp.textContent=gCount;}};
-  if(plus)plus.onclick=()=>{gCount++;if(disp)disp.textContent=gCount;};
+  if(plus)plus.onclick=()=>{if(gCount<500){gCount++;if(disp)disp.textContent=gCount;}else{showToast("Maksimal 500 orang per tamu");}};
   mc.querySelectorAll("[data-doc-st]").forEach(p=>{p.onclick=()=>{docSt=p.dataset.docSt;mc.querySelectorAll("[data-doc-st]").forEach(x=>x.classList.toggle("active",x===p));};});
   mc.querySelectorAll("[data-v-ok]").forEach(p=>{p.onclick=()=>{vOk=p.dataset.vOk==="true";mc.querySelectorAll("[data-v-ok]").forEach(x=>x.classList.toggle("active",x===p));};});
   mc.querySelectorAll("[data-theme]").forEach(p=>{p.onclick=()=>{selTheme=p.dataset.theme;mc.querySelectorAll("[data-theme]").forEach(x=>x.classList.toggle("active",x===p));};});
@@ -1314,10 +1361,7 @@ function delItem(type,id){
 }
 
 /* ── CAT PICKER ── */
-const CATS_INCOME=[
-  {id:"Tabungan",name:"Tabungan",sub:"Dana Pernikahan",icon:"ti-coins",bg:"#EEF3FB",ic:"#4A6FA5"},
-  {id:"Bonus",name:"Bonus",sub:"Dana Pernikahan",icon:"ti-rosette-discount-check",bg:"#F0F7F4",ic:"#2A7A5C"}
-];
+/* CATS_INCOME didefinisikan di dekat CATS (dekat awal file) agar tersedia untuk CMAP */
 
 /* ── Theme Presets (gradient color pairs, light + dark variants) ── */
 const THEMES=[
@@ -2108,14 +2152,15 @@ function initSubEvents(sub){
     const saveBtn=sp.querySelector("#notes-save-btn");
     if(saveBtn)saveBtn.onclick=()=>{
       const title=sp.querySelector("#notes-title-inp").value.trim();
+      const author=((sp.querySelector("#notes-author-inp")||{}).value||"").trim();
       const content=sp.querySelector("#notes-content-inp").value;
       if(!title){showToast(L("fillName"));return;}
       if(curNoteId){
         const n=S.notesList.find(x=>x.id===curNoteId);
-        if(n){n.title=title;n.content=content;n.updatedAt=Date.now();}
+        if(n){n.title=title;n.author=author;n.content=content;n.updatedAt=Date.now();}
       }else{
         curNoteId=String(Date.now());
-        S.notesList.push({id:curNoteId,title,content,updatedAt:Date.now()});
+        S.notesList.push({id:curNoteId,title,author,content,updatedAt:Date.now()});
       }
       showToast("Catatan berhasil disimpan");
       openSub("notes-view");
@@ -2425,53 +2470,77 @@ function subNotesView(){
   </div>
   <div style="padding:16px 18px 28px">
     <div style="font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:700;margin-bottom:4px;word-break:break-word">${(n.title||"Tanpa Judul").replace(/</g,"&lt;")}</div>
-    <div style="font-size:11.5px;color:var(--gray);margin-bottom:16px">${dt}</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:16px">${n.author?`Oleh ${(n.author||"").replace(/</g,"&lt;")} · `:""}${dt}</div>
     <div style="background:var(--white);border:1px solid var(--border);border-radius:14px;padding:16px;font-size:14px;line-height:1.6;color:var(--dark);white-space:pre-wrap;word-break:break-word">${(n.content||"").replace(/</g,"&lt;")||`<span style="color:var(--gray)">Tidak ada isi catatan.</span>`}</div>
   </div>`;
 }
 
 function subNotesEdit(){
   const n=curNoteId?S.notesList.find(x=>x.id===curNoteId):null;
-  return `<div class="back-header"><button class="back-btn" data-sub-back="${n?"notes-view":"notes"}"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">${n?"Edit Notes":"Tambah Notes"}</span></div>
-  <div style="padding:14px 18px 28px">
+  return `<div style="display:flex;flex-direction:column;height:100%">
+  <div class="back-header"><button class="back-btn" data-sub-back="${n?"notes-view":"notes"}"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">${n?"Edit Notes":"Tambah Notes"}</span></div>
+  <div style="flex:1;overflow-y:auto;padding:14px 18px 28px">
     <span class="field-label">JUDUL</span>
     <input id="notes-title-inp" class="input-field" placeholder="Judul catatan..." value="${n?(n.title||"").replace(/"/g,"&quot;"):""}">
+    <span class="field-label" style="margin-top:12px">PENULIS</span>
+    <input id="notes-author-inp" class="input-field" placeholder="Nama penulis..." value="${n?(n.author||"").replace(/"/g,"&quot;"):""}">
     <span class="field-label" style="margin-top:12px">ISI CATATAN</span>
     <textarea id="notes-content-inp" placeholder="Tulis catatan di sini..." style="width:100%;min-height:260px;border:1px solid var(--border);border-radius:14px;padding:14px;font-family:'DM Sans',sans-serif;font-size:14px;color:var(--dark);resize:vertical;background:var(--white)">${n?(n.content||""):""}</textarea>
-    <button id="notes-save-btn" style="width:100%;background:linear-gradient(135deg,var(--rose-light),var(--teal-light));color:var(--teal-dark);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600;margin-top:16px">${L("saveChanges")}</button>
+  </div>
+  <div style="position:sticky;bottom:0;background:var(--cream);padding:12px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--border)">
+    <button id="notes-save-btn" style="width:100%;background:linear-gradient(135deg,var(--rose-light),var(--teal-light));color:var(--teal-dark);border:none;border-radius:50px;padding:12px;font-family:'DM Sans',sans-serif;font-size:13.5px;cursor:pointer;font-weight:600">${L("saveChanges")}</button>
+  </div>
   </div>`;
 }
 
-let calcCur="0",calcPrev=null,calcOp=null,calcReset=false;
+let calcCur="0",calcPrev=null,calcOp=null,calcReset=false,calcMemory=0;
+function calcIdFormat(rawStr){
+  if(rawStr==null)return"0";
+  let neg=rawStr.startsWith("-");
+  let s=neg?rawStr.slice(1):rawStr;
+  let parts=s.split(".");
+  let intPart=parts[0]===""?"0":parts[0];
+  intPart=intPart.replace(/\B(?=(\d{3})+(?!\d))/g,".");
+  let out=intPart;
+  if(parts.length>1)out+=","+parts[1];
+  return (neg?"-":"")+out;
+}
 function subKalkulator(){
-  calcCur="0";calcPrev=null;calcOp=null;calcReset=false;
+  calcCur="0";calcPrev=null;calcOp=null;calcReset=false;calcMemory=0;
   const keys=[
-    ["C","±","%","÷"],
+    ["MC","M+","MR","√"],
+    ["C","⌫","%","÷"],
     ["7","8","9","×"],
     ["4","5","6","−"],
     ["1","2","3","+"],
-    ["0",".","="]
+    ["±","0",".","="]
   ];
-  return `<div class="back-header"><button class="back-btn" data-sub-back="main"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">Kalkulator</span>
+  return `<div style="display:flex;flex-direction:column;height:100%">
+  <div class="back-header"><button class="back-btn" data-sub-back="main"><i class="ti ti-arrow-left" style="font-size:16px"></i></button><span style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:700;color:var(--rose)">Kalkulator</span>
     <button id="calc-history-btn" class="hicon" style="margin-left:auto"><i class="ti ti-clock-hour-4"></i></button>
   </div>
-  <div style="padding:14px 18px 28px">
-    <div style="background:var(--dark,#2b2b2b);background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-radius:18px;padding:24px 18px;margin-bottom:16px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end">
-      <div id="calc-expr" style="font-size:13px;color:var(--gray);min-height:16px;word-break:break-all">&nbsp;</div>
-      <div id="calc-display" style="font-family:'Cormorant Garamond',serif;font-size:38px;font-weight:700;color:var(--dark);word-break:break-all">0</div>
+  <div style="flex:1;display:flex;flex-direction:column;padding:14px 18px calc(14px + env(safe-area-inset-bottom));min-height:0">
+    <div style="background:linear-gradient(135deg,var(--teal-light),var(--pink-card));border-radius:18px;padding:22px 18px;margin-bottom:14px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <span id="calc-mem-badge" style="font-size:11px;font-weight:700;color:var(--teal-dark);background:rgba(255,255,255,.5);border-radius:8px;padding:2px 7px;display:none">M</span>
+        <div id="calc-expr" style="flex:1;font-size:13px;color:var(--gray);min-height:16px;word-break:break-all">&nbsp;</div>
+      </div>
+      <div id="calc-display" style="font-family:'Cormorant Garamond',serif;font-size:36px;font-weight:700;color:var(--dark);word-break:break-all">0</div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+    <div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(${keys.length},1fr);gap:10px;min-height:0">
       ${keys.flat().map(k=>{
         const isEq=k==="=";
         const isOp=["÷","×","−","+"].includes(k);
-        const isFn=["C","±","%"].includes(k);
-        const span=(k==="0")?"grid-column:span 2;":"";
-        const bg=isEq?"var(--rose)":isOp?"var(--teal-light)":isFn?"var(--gray-light)":"var(--white)";
-        const clr=isEq?"#fff":isOp?"var(--teal-dark)":isFn?"var(--gray)":"var(--dark)";
+        const isMem=["MC","M+","MR"].includes(k);
+        const isFn=["C","⌫","%","√","±"].includes(k);
+        const bg=isEq?"var(--rose)":isOp?"var(--teal-light)":isMem?"var(--gray-light)":isFn?"var(--gray-light)":"var(--white)";
+        const clr=isEq?"#fff":isOp?"var(--teal-dark)":isMem?"var(--teal-dark)":isFn?"var(--gray)":"var(--dark)";
         const border=isEq?"none":"1px solid var(--border)";
-        return `<button data-calc-key="${k}" style="${span}background:${bg};color:${clr};border:${border};border-radius:14px;padding:16px 0;font-size:17px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">${k}</button>`;
+        const fsize=isMem?"13px":"17px";
+        return `<button data-calc-key="${k}" style="background:${bg};color:${clr};border:${border};border-radius:14px;font-size:${fsize};font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;display:flex;align-items:center;justify-content:center">${k}</button>`;
       }).join("")}
     </div>
+  </div>
   </div>`;
 }
 function calcCompute(a,op,b){
@@ -2482,23 +2551,35 @@ function calcFormat(n){
   const r=Math.round(n*1e10)/1e10;
   return String(r);
 }
+function calcUpdateMemBadge(sp){
+  const badge=sp.querySelector("#calc-mem-badge");
+  if(badge)badge.style.display=calcMemory!==0?"inline-block":"none";
+}
 function calcPressKey(k){
   const sp=document.getElementById("subpage-container");
   const disp=sp.querySelector("#calc-display");
   const expr=sp.querySelector("#calc-expr");
   if(!disp)return;
   if(k==="C"){calcCur="0";calcPrev=null;calcOp=null;calcReset=false;expr.innerHTML="&nbsp;";}
+  else if(k==="⌫"){
+    if(calcReset){calcCur="0";calcReset=false;}
+    else{calcCur=calcCur.length>1?calcCur.slice(0,-1):"0";if(calcCur==="-")calcCur="0";}
+  }
   else if(k==="±"){calcCur=calcFormat(parseFloat(calcCur)*-1);}
   else if(k==="%"){calcCur=calcFormat(parseFloat(calcCur)/100);}
+  else if(k==="√"){const v=parseFloat(calcCur);calcCur=calcFormat(v<0?0:Math.sqrt(v));}
+  else if(k==="MC"){calcMemory=0;}
+  else if(k==="M+"){calcMemory+=parseFloat(calcCur)||0;calcReset=true;}
+  else if(k==="MR"){calcCur=calcFormat(calcMemory);calcReset=true;}
   else if(["÷","×","−","+"].includes(k)){
     if(calcOp&&!calcReset){calcPrev=calcCompute(calcPrev,calcOp,parseFloat(calcCur));}
     else{calcPrev=parseFloat(calcCur);}
     calcOp=k;calcReset=true;
-    expr.textContent=`${calcFormat(calcPrev)} ${calcOp}`;
+    expr.textContent=`${calcIdFormat(calcFormat(calcPrev))} ${calcOp}`;
   }else if(k==="="){
     if(calcOp!==null){
       const res=calcCompute(calcPrev,calcOp,parseFloat(calcCur));
-      const exprText=`${calcFormat(calcPrev)} ${calcOp} ${calcCur}`;
+      const exprText=`${calcIdFormat(calcFormat(calcPrev))} ${calcOp} ${calcIdFormat(calcCur)}`;
       expr.textContent=`${exprText} =`;
       calcCur=calcFormat(res);calcPrev=null;calcOp=null;calcReset=true;
       S.calcHistory=S.calcHistory||[];
@@ -2513,7 +2594,8 @@ function calcPressKey(k){
     if(calcReset||calcCur==="0"){calcCur=k;calcReset=false;}
     else{calcCur+=k;}
   }
-  disp.textContent=calcCur;
+  disp.textContent=calcIdFormat(calcCur);
+  calcUpdateMemBadge(sp);
 }
 
 function openCalcHistory(){
@@ -2538,7 +2620,7 @@ function openCalcHistory(){
         <div style="font-size:11px;color:var(--gray);margin-bottom:2px">${dt}</div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <span style="font-size:13px;color:var(--gray)">${h.expr} =</span>
-          <span style="font-weight:700;font-size:15px;color:var(--dark)">${h.result}</span>
+          <span style="font-weight:700;font-size:15px;color:var(--dark)">${calcIdFormat(h.result)}</span>
         </div>
       </div>`;
     }).join("");
@@ -2570,7 +2652,7 @@ function openCalcHistory(){
       if(h){
         calcCur=h.result;calcPrev=null;calcOp=null;calcReset=true;
         const disp=document.querySelector("#calc-display");
-        if(disp)disp.textContent=calcCur;
+        if(disp)disp.textContent=calcIdFormat(calcCur);
       }
       overlay.remove();
     };
