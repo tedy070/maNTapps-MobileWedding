@@ -1002,27 +1002,33 @@ function pgRingkasan(){
     /* Total estimasi/anggaran = sum of all budget item prices (seserahan + perlengkapan + vendor + persiapan) */
     const budItems=getBudgetItems();
     const totalEstimasi=budItems.reduce((a,b)=>a+(b.price||0),0);
-    const pctEstimasi=allIn>0?Math.min(100,Math.round(totalEstimasi/allIn*100)):0;
     const circ2=2*Math.PI*40;
-    const dashEst=Math.min(1,totalEstimasi/Math.max(allIn,1))*circ2;
+    /* Persentase asli (tidak dipotong 100) supaya warna & peringatan melebihi benar-benar bekerja; hanya busur cincin yang dibatasi 100% */
+    const ratioEst=allIn>0?totalEstimasi/allIn:(totalEstimasi>0?2:0);
+    const pctEstimasi=Math.round(ratioEst*100);
+    const dashEst=Math.min(1,ratioEst)*circ2;
     const estColor=pctEstimasi>100?"var(--danger)":pctEstimasi>80?"var(--amber)":"var(--teal)";
-    /* Total pengeluaran aktual = all 'out'+'pay' transactions */
+    /* Pengeluaran aktual (transaksi keluar + pembayaran) dibandingkan dengan total estimasi pengeluaran */
     const totalAktual=allOut;
-    const pctAktual=allIn>0?Math.min(100,Math.round(totalAktual/allIn*100)):0;
-    const dashAkt=Math.min(1,totalAktual/Math.max(allIn,1))*circ2;
+    const ratioAkt=totalEstimasi>0?totalAktual/totalEstimasi:(totalAktual>0?2:0);
+    const pctAktual=Math.round(ratioAkt*100);
+    const dashAkt=Math.min(1,ratioAkt)*circ2;
     const aktColor=pctAktual>100?"var(--danger)":pctAktual>80?"var(--amber)":"var(--rose)";
+    const ring=(dash,color,pct,sub)=>`<svg width="100" height="100" viewBox="0 0 100 100" style="margin:0 auto;display:block"><circle cx="50" cy="50" r="40" fill="none" stroke="var(--gray-light)" stroke-width="11"/>${dash>0.5?`<circle cx="50" cy="50" r="40" fill="none" stroke="${color}" stroke-width="11" stroke-dasharray="${dash.toFixed(1)} ${circ2.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 50 50)" style="transition:stroke-dasharray .6s ease"/>`:""}<text x="50" y="46" text-anchor="middle" font-size="${pct>=1000?14:pct>=100?17:19}" font-weight="700" fill="${color}" font-family="DM Sans,sans-serif">${pct}%</text><text x="50" y="61" text-anchor="middle" font-size="8" fill="var(--gray)" font-family="DM Sans,sans-serif">${sub}</text></svg>`;
     return`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="card" style="padding:16px 12px;text-align:center">
         <div style="font-weight:600;font-size:12.5px;color:var(--dark);margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:5px"><i class="ti ti-chart-donut" style="font-size:15px;color:var(--teal)"></i>Estimasi vs Pemasukan</div>
-        <svg width="100" height="100" viewBox="0 0 100 100" style="margin:0 auto;display:block"><circle cx="50" cy="50" r="40" fill="none" stroke="var(--gray-light)" stroke-width="11"/><circle cx="50" cy="50" r="40" fill="none" stroke="${estColor}" stroke-width="11" stroke-dasharray="${dashEst.toFixed(1)} ${circ2.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 50 50)"/><text x="50" y="46" text-anchor="middle" font-size="19" font-weight="700" fill="${estColor}" font-family="DM Sans,sans-serif">${pctEstimasi}%</text><text x="50" y="61" text-anchor="middle" font-size="8" fill="var(--gray)" font-family="DM Sans,sans-serif">dari pemasukan</text></svg>
+        ${ring(dashEst,estColor,pctEstimasi,"dari pemasukan")}
         <div style="margin-top:8px;font-size:11px;color:var(--gray)">Estimasi: <span style="font-weight:700;color:var(--dark)">${fmt(totalEstimasi)}</span></div>
-        ${pctEstimasi>100?`<div style="margin-top:4px;font-size:10px;font-weight:700;color:var(--danger)">Melebihi pemasukan</div>`:""}
+        <div style="margin-top:2px;font-size:10.5px;color:var(--gray)">Pemasukan: ${fmt(allIn)}</div>
+        ${pctEstimasi>100?`<div style="margin-top:4px;font-size:10px;font-weight:700;color:var(--danger)">Estimasi melebihi pemasukan</div>`:""}
       </div>
       <div class="card" style="padding:16px 12px;text-align:center">
-        <div style="font-weight:600;font-size:12.5px;color:var(--dark);margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:5px"><i class="ti ti-chart-donut-2" style="font-size:15px;color:var(--rose)"></i>Aktual vs Pemasukan</div>
-        <svg width="100" height="100" viewBox="0 0 100 100" style="margin:0 auto;display:block"><circle cx="50" cy="50" r="40" fill="none" stroke="var(--gray-light)" stroke-width="11"/><circle cx="50" cy="50" r="40" fill="none" stroke="${aktColor}" stroke-width="11" stroke-dasharray="${dashAkt.toFixed(1)} ${circ2.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 50 50)"/><text x="50" y="46" text-anchor="middle" font-size="19" font-weight="700" fill="${aktColor}" font-family="DM Sans,sans-serif">${pctAktual}%</text><text x="50" y="61" text-anchor="middle" font-size="8" fill="var(--gray)" font-family="DM Sans,sans-serif">dari pemasukan</text></svg>
+        <div style="font-weight:600;font-size:12.5px;color:var(--dark);margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:5px"><i class="ti ti-chart-donut-2" style="font-size:15px;color:var(--rose)"></i>Aktual vs Pengeluaran</div>
+        ${ring(dashAkt,aktColor,pctAktual,"dari pengeluaran")}
         <div style="margin-top:8px;font-size:11px;color:var(--gray)">Aktual: <span style="font-weight:700;color:var(--dark)">${fmt(totalAktual)}</span></div>
-        ${pctAktual>100?`<div style="margin-top:4px;font-size:10px;font-weight:700;color:var(--danger)">Melebihi pemasukan</div>`:""}
+        <div style="margin-top:2px;font-size:10.5px;color:var(--gray)">Pengeluaran: ${fmt(totalEstimasi)}</div>
+        ${pctAktual>100?`<div style="margin-top:4px;font-size:10px;font-weight:700;color:var(--danger)">Melebihi estimasi pengeluaran</div>`:""}
       </div>
     </div>`;
   })()}
