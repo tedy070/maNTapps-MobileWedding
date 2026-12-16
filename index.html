@@ -209,7 +209,7 @@ const S={
   vendors:[],
   notif:{pushOn:false},
   darkMode:false,lang:"id",themeId:"rosegold",
-  budFilter:"semua",sesFilter:"Semua",sesTab:"seserahan",guestSearch:"",guestFilter:"Semua",vendSearch:"",
+  budFilter:"semua",budMode:"biasa",schedPage:"lst",schedEditId:null,schedules:[],sesFilter:"Semua",sesTab:"seserahan",guestSearch:"",guestFilter:"Semua",vendSearch:"",
   tamuTab:"tamu",
   guestFilterMode:"gender",vipFilter:"Semua",
   brmSubTab:"nama",
@@ -305,7 +305,8 @@ const RT_SCHEMA={
  brismedItems:{id:"s",name:"s150",cat:"s100",status:"s50",price:"n",link:"s500"},
  persiapan:{id:"s",name:"s150",cat:"s100",party:"s",status:"s50",price:"n",link:"s500"},
  notes:{id:"s",title:"s200",author:"s150",content:"s20000",updatedAt:"n"},
- calcHistory:{id:"s",expr:"s200",result:"s100",time:"n"}
+ calcHistory:{id:"s",expr:"s200",result:"s100",time:"n"},
+ schedules:{id:"s",name:"s200",type:"s",amount:"n",freq:"s",start:"s",count:"n",done:"n",cat:"s100",status:"s50",paused:"b",log:"x"}
 };
 const REQ_DEF={
  transactions:{name:"-",type:"out",amount:0},
@@ -318,7 +319,8 @@ const REQ_DEF={
  brismedItems:{name:"-",cat:"Lain-Lain",status:"Belum Dibeli"},
  persiapan:{name:"-",cat:"Lain-Lain",party:"Umum",status:"Belum Dibeli"},
  notes:{title:"Tanpa Judul"},
- calcHistory:{expr:"",result:"0"}
+ calcHistory:{expr:"",result:"0"},
+ schedules:{name:"-",type:"out",amount:0,freq:"m",start:"2000-01-01",count:0,done:0}
 };
 function rtClean(col,it){
   const sc=RT_SCHEMA[col];if(!sc)return it;
@@ -878,6 +880,7 @@ function renderPage(name){
   afterRender(name);
 }
 function afterRender(name){
+  if(name==="anggaran")bindSchedEvents();
   if(name==="tamu"){
     const inp=document.getElementById("guest-search-inp");
     if(inp)inp.addEventListener("input",function(){S.guestSearch=this.value;refreshGuestList();});
@@ -1141,6 +1144,216 @@ function pgRingkasan(){
   </div>`;
 }
 
+/* ══════════ TRANSAKSI TERJADWAL ══════════ */
+const BLN_S=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+let sch={type:"out",freq:"m",endMode:"c",status:"Belum Dibayar",cat:"Lain-Lain",count:12};
+function dFmt(s){const p=String(s||"").split("-");if(p.length!==3)return s||"-";return parseInt(p[2],10)+" "+BLN_S[parseInt(p[1],10)-1]+" "+p[0];}
+function dStr(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");}
+/* Tanggal pencatatan ke-i dihitung dari tanggal mulai (bukan berantai) agar tgl 29–31 tidak "bergeser" */
+function schedOccAt(freq,start,i){
+  const p=String(start).split("-").map(Number);const y=p[0],m=p[1]-1,d=p[2];
+  if(freq==="w")return dStr(new Date(y,m,d+7*i));
+  if(freq==="y"){const last=new Date(y+i,m+1,0).getDate();return dStr(new Date(y+i,m,Math.min(d,last)));}
+  const f=new Date(y,m+i,1);const last=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();
+  return dStr(new Date(f.getFullYear(),f.getMonth(),Math.min(d,last)));
+}
+const schedOcc=(sc,i)=>schedOccAt(sc.freq,sc.start,i);
+const schedFinished=sc=>sc.count>0&&sc.done>=sc.count;
+/* ID transaksi deterministik: dua perangkat yang membuka bersamaan menulis item yang sama (tidak dobel) */
+function schedTxId(sc,due){let hs=0;const s=String(sc.id);for(let i=0;i<s.length;i++)hs=(hs*31+s.charCodeAt(i))%1000;return String(Date.parse(due+"T12:00:00Z")+hs);}
+function runSchedules(){
+  if(!S.schedules||!S.schedules.length)return 0;
+  const td=today();let made=0,txCh=false,scCh=false;
+  S.schedules.forEach(sc=>{
+    if(sc.paused)return;
+    let g=0;
+    while(g++<240&&!schedFinished(sc)){
+      const due=schedOcc(sc,sc.done);
+      if(due>td)break;
+      const tid=schedTxId(sc,due);
+      if(!S.transactions.some(t=>String(t.id)===tid)){
+        S.transactions.unshift({id:tid,name:sc.name,cat:sc.cat||(sc.type==="in"?"Tabungan":"Lain-Lain"),type:sc.type,amount:sc.amount,status:sc.status||(sc.type==="in"?"Tabungan Bulanan":"Belum Dibayar"),notes:"Terjadwal",date:due});
+        txCh=true;made++;
+      }
+      sc.log=sc.log||[];sc.log.push({d:due,r:td,a:sc.amount,t:tid});
+      if(sc.log.length>100)sc.log.splice(0,sc.log.length-100);
+      sc.done++;scCh=true;
+    }
+  });
+  if(txCh){markLocalWrite("transactions","_all");fbSave("transactions");}
+  if(scCh){markLocalWrite("schedules","_all");fbSave("schedules");}
+  if(made>0)addNotif(made+" transaksi terjadwal dicatat otomatis","ti-calendar-repeat");
+  return made;
+}
+function runSchedulesAndRefresh(){
+  const n=runSchedules();
+  if(n>0&&!(curTab==="anggaran"&&S.budMode==="jadwal"&&S.schedPage==="add"))renderPage(curTab);
+  return n;
+}
+function budModeSwitch(){
+  const on=S.budMode==="jadwal";
+  const act=(S.schedules||[]).filter(s=>!s.paused&&!schedFinished(s)).length;
+  const b=(id,sel,ic,lbl,extra)=>`<button data-bud-mode="${id}" style="flex:1;border:none;border-radius:11px;padding:9px 0;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:700;cursor:pointer;transition:all .2s;background:${sel?"var(--white)":"transparent"};color:${sel?"var(--rose)":"var(--gray)"};box-shadow:${sel?"0 1px 4px rgba(0,0,0,.09)":"none"};display:flex;align-items:center;justify-content:center;gap:6px"><i class="ti ${ic}" style="font-size:15px"></i>${lbl}${extra||""}</button>`;
+  return `<div style="display:flex;background:var(--gray-light);border-radius:14px;padding:4px;margin:0 14px 14px">${b("biasa",!on,"ti-list","Biasa")}${b("jadwal",on,"ti-calendar-repeat","Terjadwal",act?`<span style="background:var(--rose);color:#fff;border-radius:10px;font-size:10px;padding:1px 6px">${act}</span>`:"")}</div>`;
+}
+function pgSched(){
+  const pg=S.schedPage;
+  const tabs=[["add","ti-plus",S.schedEditId?"Edit jadwal":"Tambah transaksi"],["lst","ti-calendar-repeat","Transaksi terjadwal"],["his","ti-history","History terjadwal"]];
+  const bar=`<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 14px 14px">${tabs.map(([k,ic,lbl])=>{const on=pg===k;return `<button data-sch-tab="${k}" style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border-radius:14px;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:11.5px;font-weight:700;line-height:1.25;text-align:center;border:1.5px solid ${on?"var(--rose)":"var(--border)"};background:${on?"var(--pink-bg)":"var(--white)"};color:${on?"var(--rose)":"var(--gray)"}"><i class="ti ${ic}" style="font-size:20px"></i><span>${lbl}</span></button>`;}).join("")}</div>`;
+  return bar+(pg==="add"?schedFormHTML():pg==="his"?schedHistoryHTML():schedListHTML());
+}
+function schedListHTML(){
+  const list=S.schedules||[];
+  if(!list.length)return `<div style="text-align:center;padding:34px 24px;color:var(--gray)"><i class="ti ti-calendar-repeat" style="font-size:38px;display:block;margin-bottom:10px;opacity:.5"></i><div style="font-weight:700;color:var(--dark);margin-bottom:4px">Belum ada transaksi terjadwal</div><div style="font-size:12.5px;line-height:1.5;margin-bottom:14px">Atur pemasukan atau pengeluaran rutin, misalnya tabungan bulanan atau cicilan.</div><button data-sch-new="1" class="btn-primary" style="width:auto;padding:10px 22px;display:inline-flex;align-items:center;gap:6px"><i class="ti ti-plus" style="font-size:15px"></i>Tambah transaksi</button></div>`;
+  const fl={w:"Tiap minggu",m:"Tiap bulan",y:"Tiap tahun"};
+  const rows=list.map((sc,i)=>{
+    const fin=schedFinished(sc);const isIn=sc.type==="in";
+    const sub=fin?"Selesai · "+sc.done+"x tercatat":sc.paused?"Dijeda":"Berikutnya "+dFmt(schedOcc(sc,sc.done))+" · "+(sc.count>0?"sisa "+(sc.count-sc.done)+"x":"tanpa akhir");
+    return `<div class="tx-row" style="${i===list.length-1?"border-bottom:none;padding-bottom:0;margin-bottom:0;":""}${sc.paused||fin?"opacity:.65":""}">
+    <div class="tx-icon" style="background:${isIn?"var(--teal-light)":"var(--gray-light)"}"><i class="ti ${catIcon(sc.cat)}" style="color:${isIn?"var(--teal)":"var(--gray)"}"></i></div>
+    <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sc.name)}</div><div style="font-size:11.5px;color:var(--gray);margin-top:2px">${fl[sc.freq]||""} · ${esc(sub)}</div></div>
+    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0"><div style="font-weight:700;font-size:13px;color:${isIn?"var(--teal)":"var(--dark)"};white-space:nowrap">${isIn?"+":"-"}${fmt(sc.amount)}</div>
+      ${fin?"":`<button class="edit-btn" data-sch-pause="${esc(sc.id)}" title="${sc.paused?"Lanjutkan":"Jeda"}"><i class="ti ${sc.paused?"ti-player-play":"ti-player-pause"}" style="font-size:13px"></i></button>`}
+      <button class="edit-btn" data-sch-edit="${esc(sc.id)}"><i class="ti ti-pencil" style="font-size:13px"></i></button></div></div>`;
+  }).join("");
+  return `<div style="font-size:10.5px;font-weight:600;color:var(--gray);letter-spacing:.8px;padding:0 18px 8px;text-transform:uppercase">${list.length} jadwal</div><div class="card">${rows}</div>`;
+}
+function schedHistoryHTML(){
+  const ent=[];
+  (S.schedules||[]).forEach(sc=>{(sc.log||[]).forEach(l=>{ent.push({name:sc.name,type:sc.type,d:l.d,r:l.r,a:l.a,t:l.t});});});
+  ent.sort((a,b)=>(b.d+"").localeCompare(a.d+""));
+  if(!ent.length)return `<div style="text-align:center;padding:34px 24px;color:var(--gray)"><i class="ti ti-history" style="font-size:38px;display:block;margin-bottom:10px;opacity:.5"></i><div style="font-weight:700;color:var(--dark);margin-bottom:4px">Belum ada history</div><div style="font-size:12.5px;line-height:1.5">Transaksi yang dicatat otomatis oleh jadwal akan muncul di sini.</div></div>`;
+  const rows=ent.slice(0,100).map((e,i)=>{
+    const tx=S.transactions.find(t=>String(t.id)===String(e.t));
+    const late=e.r&&e.d&&e.r>e.d;const isIn=e.type==="in";
+    const badge=!tx?`<span class="badge badge-gray">transaksi dihapus</span>`:`<span class="badge ${sCls(tx.status)}">${esc(tx.status||"")}</span>`;
+    return `<div class="tx-row" style="${i===Math.min(ent.length,100)-1?"border-bottom:none;padding-bottom:0;margin-bottom:0":""}">
+    <div class="tx-icon" style="background:var(--gray-light)"><i class="ti ti-history" style="color:var(--gray)"></i></div>
+    <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-top:2px;display:flex;align-items:center;gap:5px;flex-wrap:wrap">${dFmt(e.d)}${late?` · dicatat ${dFmt(e.r)} <span class="badge badge-amber">terlambat</span>`:" · tepat waktu"} ${badge}</div></div>
+    <div style="font-weight:700;font-size:13px;color:${isIn?"var(--teal)":"var(--dark)"};white-space:nowrap">${isIn?"+":"-"}${fmt(e.a)}</div></div>`;
+  }).join("");
+  return `<div style="font-size:10.5px;font-weight:600;color:var(--gray);letter-spacing:.8px;padding:0 18px 8px;text-transform:uppercase">${ent.length} pencatatan otomatis</div><div class="card">${rows}</div>`;
+}
+function schStatusPills(){
+  const arr=sch.type==="in"?[["Tabungan Bulanan","Tabungan Bulanan"],["Bonus THR","Bonus THR"]]:[["Belum Dibayar","Belum dibayar"],["Lunas","Langsung lunas"]];
+  if(!arr.some(a=>a[0]===sch.status))sch.status=arr[0][0];
+  return pillRow(arr,"data-sch-st",sch.status);
+}
+function schedFormHTML(){
+  const ex=S.schedEditId?S.schedules.find(x=>String(x.id)===String(S.schedEditId)):null;
+  const locked=!!(ex&&ex.done>0);const td=today();
+  return `<div style="padding:0 14px 8px"><div class="card" style="margin:0">
+  <span class="field-label" style="margin-top:0">JENIS</span>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${pillRow([["in","Masuk"],["out","Keluar"]],"data-sch-type",sch.type)}</div>
+  <span class="field-label">${L("itemName")}</span>
+  <input id="sch-name" class="input-field" maxlength="200" placeholder="Contoh: Cicilan gedung" value="${ex?esc(ex.name):""}">
+  <span class="field-label">${L("nominal")}</span>
+  <div class="money-wrap"><span class="money-pfx">Rp</span><input id="sch-amt" class="money-input" inputmode="numeric" placeholder="0" value="${ex?fmtN(ex.amount):""}"></div>
+  <span class="field-label" id="sch-cat-label">${sch.type==="in"?"SUMBER PEMASUKAN":L("category")}</span>${catTriggerHTML("sch",sch.cat)}
+  <span class="field-label">ULANGI</span>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;${locked?"opacity:.5;pointer-events:none":""}">${pillRow([["w","Mingguan"],["m","Bulanan"],["y","Tahunan"]],"data-sch-freq",sch.freq)}</div>
+  <span class="field-label">MULAI TANGGAL</span>
+  <input id="sch-start" type="date" class="input-field" min="${td}" value="${ex?esc(ex.start):td}" ${locked?"disabled":""}>
+  ${locked?`<div style="font-size:11px;color:var(--gray);margin-top:5px">Tanggal mulai dan pengulangan dikunci karena jadwal sudah berjalan.</div>`:""}
+  <span class="field-label">BERAKHIR</span>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${pillRow([["n","Tanpa akhir"],["c","Setelah beberapa kali"]],"data-sch-end",sch.endMode)}</div>
+  <div id="sch-count-wrap" style="display:${sch.endMode==="c"?"flex":"none"};align-items:center;gap:8px;margin-top:8px"><input id="sch-count" type="number" class="input-field" min="1" max="600" style="width:90px;margin:0" value="${sch.count}"><span style="font-size:13px;color:var(--gray)">kali pencatatan</span></div>
+  <span class="field-label">STATUS SAAT DICATAT</span>
+  <div id="sch-status-wrap" style="display:flex;gap:8px;flex-wrap:wrap">${schStatusPills()}</div>
+  <div style="margin-top:14px;background:var(--gray-light);border-radius:12px;padding:11px 13px"><div style="font-size:11px;font-weight:600;color:var(--gray);margin-bottom:5px">Jadwal berikutnya</div><div id="sch-prev" style="font-size:13px;line-height:1.65"></div></div>
+  ${ex?`<button class="btn-danger" id="sch-del"><i class="ti ti-trash" style="font-size:15px"></i>Hapus jadwal</button>`:""}
+  <button class="btn-primary" id="sch-save"><i class="ti ti-device-floppy" style="font-size:15px"></i>${ex?"Simpan perubahan":"Simpan jadwal"}</button>
+  </div></div>`;
+}
+function schPreview(){
+  const out=document.getElementById("sch-prev");if(!out)return;
+  const ex=S.schedEditId?S.schedules.find(x=>String(x.id)===String(S.schedEditId)):null;
+  const st=ex&&ex.done>0?ex.start:((document.getElementById("sch-start")||{}).value||"");
+  const fq=ex&&ex.done>0?ex.freq:sch.freq;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(st)){out.textContent="Pilih tanggal mulai";return;}
+  const cnt=sch.endMode==="c"?(parseInt((document.getElementById("sch-count")||{}).value,10)||1):0;
+  const base=ex?ex.done:0;const n=cnt>0?Math.max(0,Math.min(3,cnt-base)):3;
+  let t="";for(let i=0;i<n;i++)t+=`<div>${dFmt(schedOccAt(fq,st,base+i))} <span style="color:var(--gray)">· ke-${base+i+1}</span></div>`;
+  if(cnt>0&&cnt-base>3)t+=`<div style="color:var(--gray)">… sampai ${dFmt(schedOccAt(fq,st,cnt-1))}</div>`;
+  if(!t)t="Semua pencatatan sudah selesai";
+  out.innerHTML=t;
+}
+function schOpenAdd(id){
+  const ex=id?S.schedules.find(x=>String(x.id)===String(id)):null;
+  S.schedEditId=ex?ex.id:null;
+  sch=ex?{type:ex.type,freq:ex.freq,endMode:ex.count>0?"c":"n",status:ex.status||(ex.type==="in"?"Tabungan Bulanan":"Belum Dibayar"),cat:ex.cat||(ex.type==="in"?"Tabungan":"Lain-Lain"),count:ex.count>0?ex.count:12}:{type:"out",freq:"m",endMode:"c",status:"Belum Dibayar",cat:"Lain-Lain",count:12};
+  S.schedPage="add";renderPage("anggaran");
+}
+function schSave(){
+  const name=(document.getElementById("sch-name").value||"").trim();
+  const amt=moneyVal("sch-amt");
+  if(!name||!amt){showToast(L("fillRequired"));return;}
+  const ex=S.schedEditId?S.schedules.find(x=>String(x.id)===String(S.schedEditId)):null;
+  const locked=!!(ex&&ex.done>0);
+  const start=locked?ex.start:((document.getElementById("sch-start")||{}).value||"");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)){showToast("Pilih tanggal mulai");return;}
+  if(!locked&&start<today()){showToast("Tanggal mulai tidak boleh sebelum hari ini");return;}
+  let count=0;
+  if(sch.endMode==="c"){count=parseInt(document.getElementById("sch-count").value,10)||0;if(count<1||count>600){showToast("Jumlah pencatatan 1–600");return;}}
+  const freq=locked?ex.freq:sch.freq;
+  if(ex){
+    if(count>0&&count<ex.done)count=ex.done;
+    Object.assign(ex,{name,type:sch.type,amount:amt,cat:sch.cat,status:sch.status,count,start,freq});
+    showToast("Jadwal diperbarui");
+  }else{
+    S.schedules.unshift({id:String(Date.now()),name,type:sch.type,amount:amt,freq,start,count,done:0,cat:sch.cat,status:sch.status,paused:false,log:[]});
+    showToast("Jadwal ditambahkan");addNotif("Jadwal baru: "+name,"ti-calendar-repeat");
+  }
+  markLocalWrite("schedules","_all");fbSave("schedules");
+  runSchedules();
+  S.schedEditId=null;S.schedPage="lst";renderPage("anggaran");
+}
+function schTogglePause(id){
+  const sc=S.schedules.find(x=>String(x.id)===String(id));if(!sc)return;
+  sc.paused=!sc.paused;
+  if(!sc.paused){const td=today();let g=0;while(g++<600&&!schedFinished(sc)&&schedOcc(sc,sc.done)<td)sc.done++;}
+  markLocalWrite("schedules","_all");fbSave("schedules");
+  if(!sc.paused)runSchedules();
+  showToast(sc.paused?"Jadwal dijeda":"Jadwal dilanjutkan");
+  renderPage("anggaran");
+}
+function schDelete(){
+  const ex=S.schedEditId?S.schedules.find(x=>String(x.id)===String(S.schedEditId)):null;if(!ex)return;
+  showConfirm("Jadwal \""+ex.name+"\" akan dihapus. Transaksi yang sudah tercatat tetap ada.",()=>{
+    S.schedules=S.schedules.filter(x=>String(x.id)!==String(ex.id));
+    markLocalWrite("schedules","_all");fbSave("schedules");
+    S.schedEditId=null;S.schedPage="lst";renderPage("anggaran");showToast("Jadwal dihapus");
+  },{title:"Hapus Jadwal"});
+}
+function bindSchedEvents(){
+  document.querySelectorAll("[data-bud-mode]").forEach(b=>{b.onclick=()=>{S.budMode=b.dataset.budMode;if(S.budMode==="jadwal"&&S.schedPage==="add"&&!S.schedEditId)S.schedPage="lst";renderPage("anggaran");};});
+  document.querySelectorAll("[data-sch-tab]").forEach(b=>{b.onclick=()=>{const t=b.dataset.schTab;if(t==="add")schOpenAdd(null);else{S.schedEditId=null;S.schedPage=t;renderPage("anggaran");}};});
+  document.querySelectorAll("[data-sch-new]").forEach(b=>{b.onclick=()=>schOpenAdd(null);});
+  document.querySelectorAll("[data-sch-edit]").forEach(b=>{b.onclick=()=>schOpenAdd(b.dataset.schEdit);});
+  document.querySelectorAll("[data-sch-pause]").forEach(b=>{b.onclick=()=>schTogglePause(b.dataset.schPause);});
+  if(!document.getElementById("sch-name"))return;
+  bindMoney("sch-amt");
+  const mark=(attr,val)=>document.querySelectorAll("["+attr+"]").forEach(p=>p.classList.toggle("active",p.getAttribute(attr)===val));
+  const bindStatus=()=>document.querySelectorAll("[data-sch-st]").forEach(p=>{p.onclick=()=>{sch.status=p.dataset.schSt;mark("data-sch-st",sch.status);};});
+  bindStatus();
+  document.querySelectorAll("[data-sch-type]").forEach(p=>{p.onclick=()=>{
+    sch.type=p.dataset.schType;sch.cat=sch.type==="in"?"Tabungan":"Lain-Lain";sch.status=sch.type==="in"?"Tabungan Bulanan":"Belum Dibayar";
+    mark("data-sch-type",sch.type);updateCatTrigger("sch",sch.cat);
+    const lb=document.getElementById("sch-cat-label");if(lb)lb.textContent=sch.type==="in"?"SUMBER PEMASUKAN":L("category");
+    const sw=document.getElementById("sch-status-wrap");if(sw){sw.innerHTML=schStatusPills();bindStatus();}
+  };});
+  document.querySelectorAll("[data-sch-freq]").forEach(p=>{p.onclick=()=>{sch.freq=p.dataset.schFreq;mark("data-sch-freq",sch.freq);schPreview();};});
+  document.querySelectorAll("[data-sch-end]").forEach(p=>{p.onclick=()=>{sch.endMode=p.dataset.schEnd;mark("data-sch-end",sch.endMode);const w=document.getElementById("sch-count-wrap");if(w)w.style.display=sch.endMode==="c"?"flex":"none";schPreview();};});
+  const sEl=document.getElementById("sch-start");if(sEl)sEl.oninput=schPreview;
+  const cEl=document.getElementById("sch-count");if(cEl)cEl.oninput=schPreview;
+  const ct=document.querySelector('.cat-trigger[data-cat-ctx="sch"]');
+  if(ct)ct.onclick=()=>openCatPicker(sch.cat,v=>{sch.cat=v;updateCatTrigger("sch",v);},sch.type==="in"?CATS_INCOME:undefined);
+  const sv=document.getElementById("sch-save");if(sv)sv.onclick=schSave;
+  const dl=document.getElementById("sch-del");if(dl)dl.onclick=schDelete;
+  schPreview();
+}
+
 function pgAnggaran(){
   const t=totals();const allIn=S.income+t.xIn;
   const txs=S.transactions.filter(tx=>S.budFilter==="semua"||(S.budFilter==="pemasukan"&&tx.type==="in")||(S.budFilter==="pengeluaran"&&(tx.type==="out"||tx.type==="pay")));
@@ -1152,7 +1365,8 @@ function pgAnggaran(){
     <div class="card-sm" style="margin:0"><div style="font-size:10px;font-weight:600;color:var(--teal);letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px;display:flex;align-items:center;gap:4px"><i class="ti ti-arrow-down" style="font-size:13px"></i>${L("totalIncome")}</div><div style="font-size:13.5px;font-weight:700">${fmt(allIn)}</div></div>
     <div class="card-sm" style="margin:0"><div style="font-size:10px;font-weight:600;color:var(--rose);letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px;display:flex;align-items:center;gap:4px"><i class="ti ti-arrow-up" style="font-size:13px"></i>${L("totalExpense")}</div><div style="font-size:13.5px;font-weight:700">${fmt(t.out)}</div></div>
   </div>
-  <div class="pill-row">${[["semua",L("allFilter")],["pemasukan",L("incomeFilter")],["pengeluaran",L("expenseFilter")]].map(([v,lbl])=>`<span class="pill${S.budFilter===v?" active":""}" data-bud-filter="${v}">${lbl}</span>`).join("")}</div>
+  ${budModeSwitch()}
+  ${S.budMode==="jadwal"?pgSched():`<div class="pill-row">${[["semua",L("allFilter")],["pemasukan",L("incomeFilter")],["pengeluaran",L("expenseFilter")]].map(([v,lbl])=>`<span class="pill${S.budFilter===v?" active":""}" data-bud-filter="${v}">${lbl}</span>`).join("")}</div>
   ${sorted.map(g=>`<div style="font-size:10.5px;font-weight:600;color:var(--gray);letter-spacing:.8px;padding:0 18px 8px;text-transform:uppercase">${g.label}</div>
   <div class="card">${g.items.map((tx,i)=>{
     const isPayType=tx.type==="pay";
@@ -1174,7 +1388,7 @@ function pgAnggaran(){
       <button class="edit-btn" data-edit-tx="${tx.id}"><i class="ti ti-pencil" style="font-size:13px"></i></button>
     </div>
   </div>`;}).join("")}</div>`).join("")}
-  <button class="fab" id="fab-tx"><i class="ti ti-plus" style="font-size:22px"></i></button>`;
+  <button class="fab" id="fab-tx"><i class="ti ti-plus" style="font-size:22px"></i></button>`}`;
 }
 
 function pgSeserahan(){
@@ -2314,6 +2528,11 @@ function syncBrismedBudget(){
    Entri paling atas otomatis tampil di Pengaturan (paling bawah) sebagai "Versi terbaru".
    Isi: version, date (YYYY-MM-DD), time (HH:MM WIB), summary (ringkasan singkat, mis. "perbaikan bug ..." / "fitur baru ..."). */
 const APP_CHANGELOG=[
+  {version:"1.4.0",date:"2026-12-16",time:"19:24",summary:"fitur baru transaksi terjadwal di menu Anggaran",notes:[
+    "Anggaran kini punya mode Biasa dan Terjadwal",
+    "Terjadwal: Tambah transaksi, Transaksi terjadwal, History terjadwal",
+    "Pencatatan otomatis mingguan/bulanan/tahunan; jadwal yang terlewat dicatat saat aplikasi dibuka"
+  ]},
   {version:"1.3.0",date:"2026-12-16",time:"19:10",summary:"perbaikan keamanan, lupa kata sandi, dan penyempurnaan tampilan",notes:[
     "Link dibatasi http/https; teks status/kategori di-escape",
     "Tombol Lupa kata sandi di layar masuk",
@@ -2968,7 +3187,7 @@ function withTimeout(p,ms){return new Promise((res,rej)=>{const t=setTimeout(()=
 function setBase(col,items){const m={};(items||[]).forEach(it=>{const c=rtClean(col,it);m[c.id]=stable(c);});_base[col]=m;}
 /* Penyimpanan lokal (hanya dipakai saat Firebase tidak tersedia) */
 const LOCAL_KEY="wp_local_v1";
-const LOCAL_COLS=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notesList","calcHistory"];
+const LOCAL_COLS=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notesList","calcHistory","schedules"];
 const LOCAL_SET=["income","lang","darkMode","themeId","waLink","waTemplate","profilePhoto","coverPhoto"];
 function localSave(){try{const o={couple:S.couple};LOCAL_COLS.concat(LOCAL_SET).forEach(k=>{o[k]=S[k];});localStorage.setItem(LOCAL_KEY,JSON.stringify(o));}catch(e){showToast("⚠️ Penyimpanan lokal penuh atau tidak tersedia");}}
 function localLoad(){try{const raw=localStorage.getItem(LOCAL_KEY);if(!raw)return;const o=JSON.parse(raw);LOCAL_COLS.forEach(k=>{if(Array.isArray(o[k]))S[k]=o[k];});LOCAL_SET.forEach(k=>{if(o[k]!==undefined&&o[k]!==null)S[k]=o[k];});if(o.couple)Object.assign(S.couple,o.couple);}catch(e){}}
@@ -3052,7 +3271,7 @@ async function fbSaveMeta(docId,data,force){
    • Firestore → meta/settings, meta/notif
    • RTDB      → semua collections
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-const RT_COLS=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notes"];
+const RT_COLS=["transactions","seserahan","souvenir","guests","documents","vendors","brismed","brismedItems","persiapan","notes","schedules"];
 function readColItems(col,node){
   const strip=it=>{const c={...it};delete c._t;return c;};
   let items;
@@ -3126,6 +3345,7 @@ async function loadFromFirestore(){
 let _rtListener=null;
 let _rtFirstSnap=true; /* skip notif on initial load (saat app baru dibuka) */
 const _colMeta={
+  schedules:{label:"Jadwal",icon:"ti-calendar-repeat"},
   transactions:{label:"Transaksi",icon:"ti-report-money"},
   seserahan:{label:"Seserahan",icon:"ti-gift"},
   souvenir:{label:"Souvenir",icon:"ti-box-seam"},
@@ -3182,7 +3402,8 @@ function startRTDBListener(){
     if(changed){
       const _ae=document.activeElement,_aid=_ae&&_ae.id,_isIn=_ae&&(_ae.tagName==="INPUT"||_ae.tagName==="TEXTAREA");
       const _ss=_isIn?_ae.selectionStart:null,_se=_isIn?_ae.selectionEnd:null;
-      renderPage(curTab);showSyncBadge();
+      if(!(curTab==="anggaran"&&S.budMode==="jadwal"&&S.schedPage==="add"))renderPage(curTab);
+      showSyncBadge();
       if(_isIn&&_aid){const _n=document.getElementById(_aid);if(_n&&_n!==_ae){_n.focus();try{_n.setSelectionRange(_ss,_se);}catch(e){}}}
       const spNotes=document.getElementById("subpage-container");
       if(spNotes&&spNotes.classList.contains("open")){
@@ -3484,9 +3705,10 @@ function launchApp(){
     if(!_fbReady)localLoad();
     applyDark();applyLang();
   }finally{_noSync=false;}
-  if(!_tabsInit){initTabs();_tabsInit=true;} /* cegah event listener ganda */
+  if(!_tabsInit){initTabs();_tabsInit=true;document.addEventListener("visibilitychange",()=>{if(!document.hidden)runSchedulesAndRefresh();});} /* cegah event listener ganda */
   updateNotifDot();
   renderPage("ringkasan");
+  runSchedulesAndRefresh();
   if(!_fbReady)showToast("Mode offline: data disimpan di perangkat ini saja");
 }
 
