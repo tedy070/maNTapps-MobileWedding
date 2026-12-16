@@ -1,0 +1,12 @@
+{
+  "name": "Wedding Planner",
+  "short_name": "Wedding",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#061a0e",
+  "icons": [
+    {"src": "maNTapps_MobileWedding_android.PNG", "sizes": "192x192", "type": "image/png"},
+    {"src": "maNTapps_MobileWedding_splash.PNG", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
