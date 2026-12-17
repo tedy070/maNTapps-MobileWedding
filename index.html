@@ -163,6 +163,9 @@ textarea.input-field:focus{border-color:var(--teal)}
 .lang-flag{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px}
 .notif-dot{position:absolute;top:5px;right:5px;width:8px;height:8px;background:var(--danger);border-radius:50%;border:1.5px solid var(--white)}
 #btn-notif{position:relative}
+.bud-more{overflow:hidden;transition:max-height .32s ease}
+.bud-toggle{width:100%;margin-top:12px;padding:9px;border-radius:12px;border:1.5px solid var(--border);background:var(--gray-light);color:var(--rose);font-family:'DM Sans',sans-serif;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+.bud-toggle i{font-size:15px}
 </style>
 </head>
 <body>
@@ -950,6 +953,31 @@ function afterRender(name){
   bindListEvents();
 }
 
+function budToggle(k,open){
+  S.budOpen=S.budOpen||{};
+  const w=document.querySelector('[data-bud-more="'+k+'"]'),b=document.querySelector('[data-bud-toggle="'+k+'"]');
+  if(!w||!b)return;
+  if(open===undefined)open=!S.budOpen[k];
+  if(!!S.budOpen[k]===open)return;
+  S.budOpen[k]=open;
+  if(open){w.style.maxHeight=w.scrollHeight+"px";setTimeout(()=>{if(S.budOpen[k])w.style.maxHeight="none";},340);}
+  else{w.style.maxHeight=w.scrollHeight+"px";void w.offsetHeight;w.style.maxHeight="0";}
+  b.setAttribute("aria-expanded",open);
+  b.querySelector("span").textContent=open?"Tutup (ketuk / geser ke atas)":"Lihat semua ("+(w.children.length+3)+" item) \u00b7 ketuk";
+  b.querySelector("i").className="ti "+(open?"ti-chevron-up":"ti-chevron-down");
+}
+function budBindToggles(){
+  document.querySelectorAll("[data-bud-toggle]").forEach(b=>{b.onclick=()=>budToggle(b.dataset.budToggle);});
+  document.querySelectorAll("[data-bud-card]").forEach(c=>{
+    const k=c.dataset.budCard;let sx=0,sy=0;
+    c.ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;};
+    c.ontouchend=e=>{
+      if(!S.budOpen||!S.budOpen[k])return;
+      const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+      if(dy<-45&&Math.abs(dy)>Math.abs(dx)*1.5)budToggle(k,false);
+    };
+  });
+}
 function bindListEvents(){
   document.querySelectorAll("[data-edit-tx]").forEach(b=>{ b.onclick=()=>openModal("tx",b.dataset.editTx); });
   document.querySelectorAll("[data-edit-ses]").forEach(b=>{ b.onclick=()=>openModal("ses",b.dataset.editSes); });
@@ -972,6 +1000,7 @@ function bindListEvents(){
   document.querySelectorAll("[data-tx-history]").forEach(b=>{ b.onclick=()=>openTxTypeHistory(b.dataset.txHistory); });
   document.querySelectorAll("[data-open-riwayat]").forEach(b=>{ b.onclick=(e)=>{e.stopPropagation();openRiwayat();}; });
   document.querySelectorAll("[data-bud-go]").forEach(b=>{ b.onclick=()=>budGo(b.dataset.budGo); });
+  budBindToggles();
   document.querySelectorAll("[data-bud-ledger]").forEach(b=>{ b.onclick=()=>{S.budLedgerOpen=!S.budLedgerOpen;renderPage("anggaran");}; });
   document.querySelectorAll("[data-vip-filter]").forEach(b=>{ b.onclick=()=>{S.vipFilter=b.dataset.vipFilter;refreshGuestList();}; });
   const guestFilterModeSel=document.getElementById("guest-filter-mode-select");
@@ -1510,9 +1539,13 @@ function pgAnggaran(){
   const cards=menus.map(m=>{
     const pct=m.tot?Math.min(100,Math.round(m.paid/m.tot*100)):0;
     const items=m.items.slice().sort((a,b)=>b.price-a.price);const mx=items.length?Math.max(items[0].price,1):1;
-    const rows=items.map(r=>{const w=Math.max(30,r.price/mx*100),pw=r.price?Math.min(100,r.paid/r.price*100):0;return `<div style="margin-top:9px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}</span><span style="color:var(--gray);white-space:nowrap">${bjt(r.paid)} / ${bjt(r.price)}</span></div><div style="width:${w.toFixed(1)}%;height:9px;border-radius:5px;background:var(--gray-light);border:1px solid var(--border);overflow:hidden"><i style="display:block;height:100%;width:${pw.toFixed(1)}%;background:${m.c}"></i></div></div>`;}).join("");
+    const rowHTML=(r)=>{const w=Math.max(30,r.price/mx*100),pw=r.price?Math.min(100,r.paid/r.price*100):0;return `<div style="margin-top:9px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}</span><span style="color:var(--gray);white-space:nowrap">${bjt(r.paid)} / ${bjt(r.price)}</span></div><div style="width:${w.toFixed(1)}%;height:9px;border-radius:5px;background:var(--gray-light);border:1px solid var(--border);overflow:hidden"><i style="display:block;height:100%;width:${pw.toFixed(1)}%;background:${m.c}"></i></div></div>`;};
+    const BUD_LIM=3;S.budOpen=S.budOpen||{};const isOpen=!!S.budOpen[m.k];
+    const rowsTop=items.slice(0,BUD_LIM).map(rowHTML).join("");
+    const rowsMore=items.slice(BUD_LIM).map(rowHTML).join("");
+    const rows=rowsTop+(rowsMore?`<div class="bud-more" data-bud-more="${m.k}" style="max-height:${isOpen?"none":"0"}">${rowsMore}</div><button class="bud-toggle" data-bud-toggle="${m.k}" aria-expanded="${isOpen}"><span>${isOpen?"Tutup (ketuk / geser ke atas)":"Lihat semua ("+items.length+" item) · ketuk"}</span><i class="ti ${isOpen?"ti-chevron-up":"ti-chevron-down"}"></i></button>`:"");
     const body=items.length?`<div style="display:flex;align-items:center;gap:14px">${budDonut(pct,m.c,74)}<div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px 10px"><div>${lb("Estimasi")}${val(bjt(m.tot))}</div><div>${lb("Dibayar")}${val(bjt(m.paid),"var(--teal)")}</div><div>${lb("Sisa")}${val(bjt(m.tot-m.paid),"var(--rose)")}</div><div>${lb("Item")}${val(String(items.length))}</div></div></div><div style="margin-top:14px">${lb("Terbayar per item")}</div>${rows}`:`<div style="font-size:12.5px;color:var(--gray);padding:4px 0 2px">Belum ada item</div>`;
-    return `<div class="card"><div data-bud-go="${m.k}" style="display:flex;align-items:center;gap:10px;margin-bottom:12px;cursor:pointer"><div style="width:32px;height:32px;border-radius:50%;background:${m.c}22;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ${m.ic}" style="color:${m.c};font-size:17px"></i></div><div style="flex:1;font-weight:700;font-size:14.5px">${esc(m.n)}</div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>${body}</div>`;
+    return `<div class="card" data-bud-card="${m.k}"><div data-bud-go="${m.k}" style="display:flex;align-items:center;gap:10px;margin-bottom:12px;cursor:pointer"><div style="width:32px;height:32px;border-radius:50%;background:${m.c}22;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ${m.ic}" style="color:${m.c};font-size:17px"></i></div><div style="flex:1;font-weight:700;font-size:14.5px">${esc(m.n)}</div><i class="ti ti-chevron-right" style="color:var(--gray);font-size:16px"></i></div>${body}</div>`;
   }).join("");
   const t=totals();const allIn=S.income+t.xIn;const net=allIn-t.out;
   const ledger=`<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div style="width:32px;height:32px;border-radius:50%;background:#3D7A6E22;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-report-money" style="color:#3D7A6E;font-size:17px"></i></div><div style="flex:1;font-weight:700;font-size:14.5px">Buku Besar</div><span data-open-riwayat="1" style="font-size:12px;font-weight:600;color:var(--rose);cursor:pointer">Riwayat</span></div>
