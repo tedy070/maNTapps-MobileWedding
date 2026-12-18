@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wedding Planner</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="apple-touch-icon" sizes="180x180" href="maNTapps_MobileWedding_iphone.PNG">
@@ -481,7 +489,7 @@ document.getElementById("file-input").addEventListener("change",function(){
 function pickPhoto(cb,maxChars){fileInputCb=cb;fileInputMax=maxChars||0;document.getElementById("file-input").click();}
 
 /* ── Image Cropper (drag untuk geser, tombol zoom, pilih rasio Lanskap/Potrait) ── */
-function openCropper(dataUrl,initialRatioKey,onDone){
+function openCropper(dataUrl,initialRatioKey,onDone,opts){
   const ratioKeys=Object.keys(RATIO_MAP);
   let curRatioKey=RATIO_MAP[initialRatioKey]?initialRatioKey:ratioKeys[0];
   const ov=document.createElement("div");
@@ -592,13 +600,13 @@ function openCropper(dataUrl,initialRatioKey,onDone){
   ov.querySelector("#crop-cancel").onclick=()=>cleanup();
   ov.querySelector("#crop-confirm").onclick=async()=>{
     const ratioVal=RATIO_MAP[curRatioKey];
-    const outW=1000,outH=Math.max(1,Math.round(outW/ratioVal));
+    const outW=(opts&&opts.w)||1000,outH=Math.max(1,Math.round(outW/ratioVal));
     const canvas=document.createElement("canvas");
     canvas.width=outW;canvas.height=outH;
     const ctx=canvas.getContext("2d");
     const sx=(0-tx)/scale,sy=(0-ty)/scale,sw=frameW/scale,sh=frameH/scale;
     ctx.drawImage(img,sx,sy,sw,sh,0,0,outW,outH);
-    let out=canvas.toDataURL("image/jpeg",.85);
+    let out=canvas.toDataURL("image/jpeg",(opts&&opts.q)||.85);
     if(out.length>1900000)out=await compressImageUnderLimit(out,1900000);
     cleanup();
     onDone(out,curRatioKey);
@@ -936,21 +944,30 @@ function renderPage(name){
   if(map[name])el.innerHTML=map[name]();
   afterRender(name);
 }
+function debounce(fn,ms){let t;return function(){clearTimeout(t);t=setTimeout(fn,ms);};}
+const _dbGuestSearch=debounce(()=>refreshGuestList(),150);
+const _dbVendorSearch=debounce(()=>refreshVendorList(),150);
 function afterRender(name){
   if(name==="tamu"){
     const inp=document.getElementById("guest-search-inp");
-    if(inp)inp.addEventListener("input",function(){S.guestSearch=this.value;refreshGuestList();});
-    bindListEvents();
+    if(inp)inp.addEventListener("input",function(){S.guestSearch=this.value;_dbGuestSearch();});
   }
   if(name==="vendor"){
     const inp=document.getElementById("vendor-search-inp");
-    if(inp)inp.addEventListener("input",function(){S.vendSearch=this.value;refreshVendorList();});
-    bindListEvents();
+    if(inp)inp.addEventListener("input",function(){S.vendSearch=this.value;_dbVendorSearch();});
   }
   bindListEvents();
 }
 
+function hydrateVendorImgs(){
+  document.querySelectorAll("img[data-vph]").forEach(im=>{
+    if(im.getAttribute("src"))return;
+    const v=S.vendors.find(x=>String(x.id)===String(im.dataset.vph));
+    if(v&&v.photo)im.src=v.photo;
+  });
+}
 function bindListEvents(){
+  hydrateVendorImgs();
   document.querySelectorAll("[data-edit-tx]").forEach(b=>{ b.onclick=(e)=>{e.stopPropagation();openModal("tx",b.dataset.editTx);}; });
   document.querySelectorAll("[data-edit-ses]").forEach(b=>{ b.onclick=()=>openModal("ses",b.dataset.editSes); });
   document.querySelectorAll("[data-edit-souvenir]").forEach(b=>{ b.onclick=()=>openModal("souvenir",b.dataset.editSouvenir); });
@@ -1199,7 +1216,7 @@ function pgRingkasan(){
       <div style="background:var(--gray-light);padding:5px 12px;border-radius:8px;font-size:12px;font-weight:600;color:var(--gray)">${S.vendors.length} total vendor</div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
-      ${S.vendors.slice(0,2).map(v=>`<div><div style="height:80px;background:var(--gray-light);border-radius:12px;margin-bottom:7px;display:flex;align-items:center;justify-content:center;overflow:hidden">${v.photo?`<img src="${esc(v.photo)}" style="width:100%;height:100%;object-fit:cover;border-radius:12px">`:`<i class="ti ${catIcon(v.cat)}" style="font-size:30px;color:var(--gray)"></i>`}</div><div style="font-weight:600;font-size:13px">${esc(v.name)}</div><div style="font-size:11px;color:var(--gray);text-transform:uppercase;letter-spacing:.4px;margin-top:2px">${esc(v.cat)}</div></div>`).join("")}
+      ${S.vendors.slice(0,2).map(v=>`<div><div style="height:80px;background:var(--gray-light);border-radius:12px;margin-bottom:7px;display:flex;align-items:center;justify-content:center;overflow:hidden">${v.photo?`<img data-vph="${v.id}" style="width:100%;height:100%;object-fit:cover;border-radius:12px">`:`<i class="ti ${catIcon(v.cat)}" style="font-size:30px;color:var(--gray)"></i>`}</div><div style="font-weight:600;font-size:13px">${esc(v.name)}</div><div style="font-size:11px;color:var(--gray);text-transform:uppercase;letter-spacing:.4px;margin-top:2px">${esc(v.cat)}</div></div>`).join("")}
     </div>
   </div>`;
 }
@@ -1788,8 +1805,8 @@ function openImgPreview(src,title){
   const old=document.getElementById("img-preview-overlay");if(old)old.remove();
   const ov=document.createElement("div");ov.className="cat-picker-overlay";ov.id="img-preview-overlay";ov.style.alignItems="center";ov.style.padding="18px";
   const box=document.createElement("div");box.style.cssText="background:var(--white,#fff);border-radius:20px;width:100%;max-width:420px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.3)";
-  box.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 14px 10px 18px"><div style="font-weight:700;font-size:14.5px;overflow-wrap:anywhere;min-width:0"></div><button class="hicon" aria-label="Tutup" style="flex-shrink:0"><i class="ti ti-x"></i></button></div><div style="padding:0 14px 16px;overflow:auto;text-align:center"><img style="max-width:100%;max-height:68vh;border-radius:12px;display:block;margin:0 auto" alt=""></div>`;
-  box.querySelector("div div").textContent=title;
+  box.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 14px 10px 18px"><div data-ttl="1" style="font-weight:700;font-size:14.5px;overflow-wrap:anywhere;min-width:0"></div><button class="hicon" aria-label="Tutup" style="flex-shrink:0"><i class="ti ti-x"></i></button></div><div style="padding:0 14px 16px;overflow:auto;text-align:center"><img style="max-width:100%;max-height:68vh;border-radius:12px;display:block;margin:0 auto" alt=""></div>`;
+  box.querySelector("[data-ttl]").textContent=title;
   box.querySelector("img").src=src;
   ov.appendChild(box);document.body.appendChild(ov);
   const close=()=>ov.remove();
@@ -1804,7 +1821,7 @@ document.addEventListener("click",function(e){
 });
 function vendorCard(v){
   const refId="vnd_"+v.id;const paid=getPaidAmount(refId);const warn=getBudgetWarning(v.cost||0,paid);const pct=v.cost>0?Math.min(100,Math.round(paid/v.cost*100)):0;
-  const imgH=v.photo?`<img src="${esc(v.photo)}" style="width:100%;height:100%;object-fit:cover">`:`<i class="ti ${catIcon(v.cat)}" style="font-size:38px;color:var(--gray)"></i>`;
+  const imgH=v.photo?`<img data-vph="${v.id}" style="width:100%;height:100%;object-fit:cover">`:`<i class="ti ${catIcon(v.cat)}" style="font-size:38px;color:var(--gray)"></i>`;
   const imgRatio=RATIO_MAP[v.photoRatio]||RATIO_MAP["16:9"];
   return `<div class="card"><div class="vendor-img" style="aspect-ratio:${imgRatio}">${imgH}<span class="cat-tag">${esc(v.cat)}</span></div>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="flex:1"><div style="font-weight:700;font-size:15px">${esc(v.name)}</div><div style="font-size:12.5px;color:var(--gray);margin-top:2px">${esc(v.desc)}</div>${v.descPhoto?`<div style="margin-top:7px"><button type="button" data-vdesc-photo="${v.id}" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--rose-dark);background:var(--pink-bg);padding:4px 10px;border-radius:20px;border:1px solid var(--rose-light);cursor:pointer;font-family:'DM Sans',sans-serif"><i class="ti ti-photo" style="font-size:12px"></i>${esc(v.descLabel||"Buka Deskripsi Layanan")}</button></div>`:""}</div>
@@ -1927,7 +1944,7 @@ function bindModalEvents(type,id,brmId){
   if(mc.querySelector("#vdp-box")){
     const bindVdp=()=>{
       const box=mc.querySelector("#vdp-box");
-      const pick=()=>pickPhoto(d=>{openCropper(d,"4:5",(cropped)=>{vendorDescPhoto=cropped;box.innerHTML=vdpBoxHTML();bindVdp();});});
+      const pick=()=>pickPhoto(d=>{openCropper(d,"4:5",(cropped)=>{vendorDescPhoto=cropped;box.innerHTML=vdpBoxHTML();bindVdp();},{w:800,q:.78});});
       const a=box.querySelector("#vdp-pick"),c=box.querySelector("#vdp-change"),x=box.querySelector("#vdp-del");
       if(a)a.onclick=pick;if(c)c.onclick=pick;
       if(x)x.onclick=()=>{vendorDescPhoto=null;box.innerHTML=vdpBoxHTML();bindVdp();};
@@ -2940,6 +2957,10 @@ function syncBrismedBudget(){
    Entri paling atas otomatis tampil di Pengaturan (paling bawah) sebagai "Versi terbaru".
    Isi: version, date (YYYY-MM-DD), time (HH:MM WIB), summary (ringkasan singkat, mis. "perbaikan bug ..." / "fitur baru ..."). */
 const APP_CHANGELOG=[
+  {version:"1.7.2",date:"2026-12-18",time:"08:44",summary:"perbaikan bug pratinjau foto vendor dan percepatan buka aplikasi, pencarian, dan halaman vendor",notes:[
+    "Tombol X di pratinjau foto deskripsi vendor kembali ada",
+    "Muat data awal paralel; kolom cari tidak lagi lag; foto vendor tidak membebani render"
+  ]},
   {version:"1.7.0",date:"2026-12-17",time:"19:07",summary:"Anggaran jadi rincian per menu dengan grafik, plus tanggal di Tambah Anggaran",notes:[
     "Halaman Anggaran: kartu per menu dengan grafik donat dan batang per item",
     "Daftar transaksi dipindah ke bawah kartu Buku Besar",
@@ -3772,7 +3793,10 @@ async function loadFromFirestore(){
   if(!_fbReady||!_FS||!_uid)return false;
   _fsLoadOk=false;
   try{
-    const settSnap=await withTimeout(_FS.getDoc(_FS.doc(_db,"users",_uid,"meta","settings")),15000);
+    const [settSnap,notifSnap]=await Promise.all([
+      withTimeout(_FS.getDoc(_FS.doc(_db,"users",_uid,"meta","settings")),15000),
+      withTimeout(_FS.getDoc(_FS.doc(_db,"users",_uid,"meta","notif")),15000)
+    ]);
     if(settSnap.exists()){
       const d=settSnap.data();
       if(d.couple)Object.assign(S.couple,d.couple);
@@ -3785,7 +3809,6 @@ async function loadFromFirestore(){
       if(d.waLink!==undefined)S.waLink=d.waLink;
       if(d.waTemplate!==undefined)S.waTemplate=d.waTemplate;
     }
-    const notifSnap=await withTimeout(_FS.getDoc(_FS.doc(_db,"users",_uid,"meta","notif")),15000);
     if(notifSnap.exists())Object.assign(S.notif,notifSnap.data());
     _fsLoadOk=true;
     return true;
@@ -3948,10 +3971,13 @@ async function fbClearNotifLog(){
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 async function initFirebase(){
   try{
-    const {initializeApp}=await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
-    const fb=await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
-    const au=await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
-    const rd=await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js");
+    const [appM,fb,au,rd]=await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js")
+    ]);
+    const {initializeApp}=appM;
 
     const app=initializeApp(FB_CONFIG);
     _db=fb.getFirestore(app);
@@ -3986,8 +4012,7 @@ async function bootUser(){
   const old=document.getElementById("fb-loaderr");if(old)old.remove();
   showLoadingOverlay("Memuat data...");
   if(_regPromise){try{await _regPromise;}catch(e){}}
-  const okFs=await loadFromFirestore();
-  const okRt=await loadFromRTDB();
+  const [okFs,okRt]=await Promise.all([loadFromFirestore(),loadFromRTDB()]);
   if(!(okFs&&okRt)){showLoadError();return;}
   _dataLoaded=true;
   if(!S.waTemplate)S.waTemplate=defaultWaTemplate();
